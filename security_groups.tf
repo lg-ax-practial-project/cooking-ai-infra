@@ -33,7 +33,7 @@ resource "aws_vpc_security_group_egress_rule" "backend_https" {
 }
 
 # ===== Jenkins 보안 그룹: 인바운드 없음. 관리 화면은 SSM 포트 포워딩으로만 접속 =====
-resource "aws_security_group" "Jenkins" {
+resource "aws_security_group" "jenkins" {
   name = "cooking-ai-jenkins-sg"
   # 설명: 인바운드 없음, 관리 접속은 SSM 포트 포워딩
   description = "Jenkins no inbound, admin via SSM port forwarding"
@@ -42,12 +42,23 @@ resource "aws_security_group" "Jenkins" {
 }
 
 # 아웃바운드: HTTPS(443)만 허용 (ECR 조회, SSM 명령 전송, Jenkins 플러그인 다운로드)
-resource "aws_vpc_security_group_egress_rule" "jenkins" {
-  security_group_id = aws_security_group.Jenkins.id
+resource "aws_vpc_security_group_egress_rule" "jenkins_https" {
+  security_group_id = aws_security_group.jenkins.id
   # 설명: ECR, SSM, 플러그인 다운로드로 나가는 HTTPS
   description = "HTTPS out for ECR, SSM, plugins"
   ip_protocol = "tcp"
   from_port   = 443
   to_port     = 443
   cidr_ipv4   = "0.0.0.0/0"
+}
+
+# 이름만 바꾼 리소스 : Terraform에게 "같은 리소스, 이름만 변경"이라고 알려 AWS에서 지우고 다시 만들지 않게 함
+moved {
+  from = aws_security_group.Jenkins
+  to   = aws_security_group.jenkins
+}
+
+moved {
+  from = aws_vpc_security_group_egress_rule.jenkins
+  to   = aws_vpc_security_group_egress_rule.jenkins_https
 }
