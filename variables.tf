@@ -6,7 +6,7 @@ variable "budget_email" {
 variable "monthly_budget_usd" {
   description = "월 예산 한도 (USD, 크레딧 차감 전 기준)"
   type        = string
-  default     = "30"
+  default     = "60"
 }
 
 # default가 없는 변수(budget_email)는 반드시 값을 넣어야 합니다. 값이 없으면 plan 때 Terraform이 직접 물어봅니다.

@@ -1,5 +1,5 @@
 budget_email = "you@example.com"
-monthly_budget_usd = "30"
+monthly_budget_usd = "60"
 
 backend_allowed_cidrs = ["203.0.113.10/32", "198.51.100.20/32"] # 임시값: 문서 예시용 예약 IP(실제로 아무에게도 배정되지 않음). 19단계 전에 실제 팀 IP로 교체(백엔드 개발자 ip)
 https://checkip.amazonaws.com에 들어가면 숫자 4개로 된 IP가 나옵니다. 그 값으로 바꿔서 "1.2.3.4/32" 형식으로 넣으세요.
