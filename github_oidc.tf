@@ -1,0 +1,78 @@
+# 비유: 택배 기사 출입
+# - OIDC 공급자 = 아파트 관리실에 "GitHub 택배사 신분증은 믿는다"고 등록해 두는 것
+# - 신뢰 정책 = "그 택배사 직원 중에서도 우리 팀 모노레포의 main 브랜치 담당만 들어온다"는 출입 조건
+# - 권한 정책 = 들어와서 할 수 있는 일은 ECR 창고 한 곳에 상자(이미지) 넣기뿐
+# - 출입증(액세스 키)을 미리 나눠 주지 않고, 올 때마다 1시간짜리 임시 출입증을 발급해요.
+# ===== GitHub Actions OIDC: 액세스 키 없이 GitHub Actions가 AWS 임시 자격 증명을 받게 함 =====
+locals {
+  github_repo = "lg-ax-practial-project/one-shot-one-cook" # 이미지를 push할 수 있는 유일한 저장소 (팀 모노레포)
+}
+
+# GitHub을 신분 발급자로 AWS 계정에 등록 (계정당 URL 하나만 가능)
+resource "aws_iam_openid_connect_provider" "github" {
+  url            = "https://token.actions.githubusercontent.com"
+  client_id_list = ["sts.amazonaws.com"] # 토큰의 aud 값. AWS STS용으로 발급된 토큰만 받음
+  # thumbprint_list 생략: AWS provider 6.x에서는 선택 항목이고, AWS가 GitHub 인증서를 직접 검증함
+}
+
+# 신뢰 정책: "누가 이 역할을 빌릴 수 있는가"
+data "aws_iam_policy_document" "github_assume" {
+  statement {
+    actions = ["sts:AssumeRoleWithWebIdentity"]
+
+    principals {
+      type        = "Federated" # 외부 신분 발급자(OIDC)를 통한 접근
+      identifiers = [aws_iam_openid_connect_provider.github.arn]
+    }
+
+    # 토큰이 AWS STS용으로 발급됐는지 확인
+    condition {
+      test     = "StringEquals"
+      variable = "token.actions.githubusercontent.com:aud"
+      values   = ["sts.amazonaws.com"]
+    }
+
+    # 팀 모노레포의 main 브랜치에서 돈 작업만 허용 (PR·포크·다른 브랜치는 거부)
+    condition {
+      test     = "StringEquals"
+      variable = "token.actions.githubusercontent.com:sub"
+      values   = ["repo:${local.github_repo}:ref:refs/heads/main"]
+    }
+  }
+}
+
+resource "aws_iam_role" "github_ecr_push" {
+  name               = "cooking-ai-github-ecr-push"
+  assume_role_policy = data.aws_iam_policy_document.github_assume.json
+  # 한글 설명: GitHub Actions main 브랜치가 백엔드 이미지를 ECR에 push할 때 쓰는 역할
+  description = "GitHub Actions (main) pushes backend images to ECR"
+}
+
+# 권한 정책: "빌린 역할로 무엇을 할 수 있는가"
+data "aws_iam_policy_document" "github_ecr_push" {
+  # 로그인 토큰 발급은 특정 저장소로 범위를 줄일 수 없는 API라 * 가 필수 (AWS 문서 기준)
+  statement {
+    actions   = ["ecr:GetAuthorizationToken"]
+    resources = ["*"]
+  }
+
+  # 실제 push는 우리 ECR 저장소 하나로만 제한
+  statement {
+    actions = [
+      "ecr:BatchCheckLayerAvailability",
+      "ecr:InitiateLayerUpload",
+      "ecr:UploadLayerPart",
+      "ecr:CompleteLayerUpload",
+      "ecr:PutImage",
+      "ecr:BatchGetImage",
+      "ecr:DescribeImages",
+    ]
+    resources = [aws_ecr_repository.backend.arn]
+  }
+}
+
+resource "aws_iam_role_policy" "github_ecr_push" {
+  name   = "ecr-push-backend"
+  role   = aws_iam_role.github_ecr_push.id
+  policy = data.aws_iam_policy_document.github_ecr_push.json
+}
