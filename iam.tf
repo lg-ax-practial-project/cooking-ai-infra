@@ -95,7 +95,7 @@ data "aws_iam_policy_document" "jenkins_deploy" {
     actions   = ["ssm:GetCommandInvocation", "ssm:ListCommandInvocations"]
     resources = ["*"]
   }
-  
+
   # 백엔드 비밀값은 Jenkins가 읽지 못하게 명시적 거부 (AmazonSSMManagedInstanceCore의 GetParameter "*" 허용을 덮어씀, Deny가 항상 우선)
   statement {
     sid     = "DenyBackendSecrets"

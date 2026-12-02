@@ -1,6 +1,6 @@
 # ===== Backend 보안 그룹: 허용 목록 IP에서 8080만 들어올 수 있고, SSH(22)는 없음 =====
 resource "aws_security_group" "backend" {
-  name = "cooking-ai-bacend-sg"
+  name = "cooking-ai-backend-sg"
   # 설명: 허용된 IP 대역에서만 백엔드 API 8080만 들어올 수 있고, SSH(22)는 없음
   # (보안 그룹 description은 AWS로 전송되므로 영문 숫자 일부 기호만 가능)
   description = "Backend API 8080 from allowed CIDRs only, no SSH"
