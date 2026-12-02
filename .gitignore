@@ -1,0 +1,21 @@
+# 1. 상태 파일: 실제 리소스 정보(IP, ARN, 비밀값)가 평문으로 들어 있음
+*.tfstate
+*.tfstate.*
+
+# 2. 실제 값이 들어간 변수 파일
+*.tfvars
+*.tfvars.json
+
+# 3. terraform init이 내려받는 플러그인 폴더 (크고, 다시 받으면 됨)
+.terraform/
+
+# 4. 실행 계획 파일: plan을 파일로 저장하면 민감한 값이 들어갈 수 있음
+*.tfplan
+
+# 5. Terraform이 비정상 종료할 때 남기는 로그
+crash.log
+crash.*.log
+
+# 6. 혹시 모를 환경 변수 파일
+.env
+!.env.example
