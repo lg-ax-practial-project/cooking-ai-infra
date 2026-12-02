@@ -5,7 +5,9 @@
 # - 출입증(액세스 키)을 미리 나눠 주지 않고, 올 때마다 1시간짜리 임시 출입증을 발급해요.
 # ===== GitHub Actions OIDC: 액세스 키 없이 GitHub Actions가 AWS 임시 자격 증명을 받게 함 =====
 locals {
-  github_repo = "lg-ax-practial-project/one-shot-one-cook" # 이미지를 push할 수 있는 유일한 저장소 (팀 모노레포)
+  # 이 저장소는 immutable subject 사용: sub에 조직·저장소 숫자 ID가 붙음 (이름이 바뀌어도 ID는 고정, 공개 값)
+  # 확인: gh api repos/lg-ax-practial-project/one-shot-one-cook/actions/oidc/customization/sub
+  github_repo = "lg-ax-practial-project@353749703/one-shot-one-cook@1480173422"
 }
 
 # GitHub을 신분 발급자로 AWS 계정에 등록 (계정당 URL 하나만 가능)
