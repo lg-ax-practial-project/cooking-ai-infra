@@ -35,3 +35,76 @@ resource "aws_iam_instance_profile" "backend" {
   name = "cooking-ai-backend-ec2"
   role = aws_iam_role.backend.name
 }
+
+# ===== 공통 값 =====
+# 현재 로그인한 계정 번호·리전을 실행 시점에 조회 (코드에 계정 번호를 직접 쓰지 않기 위함)
+data "aws_caller_identity" "current" {}
+data "aws_region" "current" {}
+
+locals {
+  ecr_backend_repo = "cooking-ai-backend" # 7단계 ECR 저장소 이름과 같아야 함 (API·Celery 워커 공용 이미지)
+  region           = data.aws_region.current.region
+  account_id       = data.aws_caller_identity.current.account_id
+}
+
+# ===== Jenkins EC2 역할 =====
+resource "aws_iam_role" "jenkins" {
+  name               = "cooking-ai-jenkins-ec2"
+  assume_role_policy = data.aws_iam_policy_document.ec2_assume.json # 6-1의 EC2 신뢰 정책 재사용
+  tags               = { Name = "cooking-ai-jenkins-ec2" }
+}
+
+# 권한 1: SSM 접속 받기 (담당자가 포트 포워딩으로 Jenkins 화면에 접속)
+resource "aws_iam_role_policy_attachment" "jenkins_ssm" {
+  role       = aws_iam_role.jenkins.name
+  policy_arn = "arn:aws:iam::aws:policy/AmazonSSMManagedInstanceCore"
+}
+
+# 권한 2: 배포에 필요한 최소 권한 (직접 작성)
+data "aws_iam_policy_document" "jenkins_deploy" {
+  # 백엔드 ECR 저장소 하나에서만 이미지 목록·정보 조회 (새 digest 감지용)
+  statement {
+    sid       = "ReadBackendImages"
+    actions   = ["ecr:DescribeImages", "ecr:ListImages"]
+    resources = ["arn:aws:ecr:${local.region}:${local.account_id}:repository/${local.ecr_backend_repo}"]
+  }
+
+  # 배포 명령은 Role=backend 태그가 붙은 EC2에만 보낼 수 있음
+  statement {
+    sid       = "SendCommandToBackendOnly"
+    actions   = ["ssm:SendCommand"]
+    resources = ["arn:aws:ec2:${local.region}:${local.account_id}:instance/*"]
+
+    condition {
+      test     = "StringEquals"
+      variable = "ssm:resourceTag/Role" # EC2의 Role 태그 값 검사
+      values   = ["backend"]
+    }
+  }
+
+  # 실행할 수 있는 명령 문서는 셸 스크립트 실행용 AWS 기본 문서 하나만
+  statement {
+    sid     = "UseRunShellScriptOnly"
+    actions = ["ssm:SendCommand"]
+    resources = ["arn:aws:ssm:${local.region}::document/AWS-RunShellScript"]
+  }
+
+  # 보낸 명령의 결과 확인 (이 동작은 리소스 범위 지정을 지원하지 않아 "*")
+  statement {
+    sid       = "ReadCommandResult"
+    actions   = ["ssm:GetCommandInvocation", "ssm:ListCommandInvocations"]
+    resources = ["*"]
+  }
+}
+
+resource "aws_iam_role_policy" "jenkins_deploy" {
+  name   = "cooking-ai-jenkins-deploy"
+  role   = aws_iam_role.jenkins.id
+  policy = data.aws_iam_policy_document.jenkins_deploy.json
+}
+
+# 인스턴스 프로파일 (20단계에서 Jenkins EC2에 연결)
+resource "aws_iam_instance_profile" "jenkins" {
+  name = "cooking-ai-jenkins-ec2"
+  role = aws_iam_role.jenkins.name
+}
