@@ -84,8 +84,8 @@ data "aws_iam_policy_document" "jenkins_deploy" {
 
   # 실행할 수 있는 명령 문서는 셸 스크립트 실행용 AWS 기본 문서 하나만
   statement {
-    sid     = "UseRunShellScriptOnly"
-    actions = ["ssm:SendCommand"]
+    sid       = "UseRunShellScriptOnly"
+    actions   = ["ssm:SendCommand"]
     resources = ["arn:aws:ssm:${local.region}::document/AWS-RunShellScript"]
   }
 
