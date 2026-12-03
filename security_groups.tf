@@ -32,6 +32,17 @@ resource "aws_vpc_security_group_egress_rule" "backend_https" {
   cidr_ipv4   = "0.0.0.0/0" # 나가는 목적지 = 인터넷 전체. 들어오는 규칙이 아니라 노출 금지 규칙과 무관
 }
 
+# 아웃바운드: 학원 PostgreSQL(3310)로 나가는 연결 (도메인이라 IP가 바뀔 수 있어 목적지는 전체, 포트만 제한)
+resource "aws_vpc_security_group_egress_rule" "backend_db" {
+  security_group_id = aws_security_group.backend.id
+  # 설명: 학원 PostgreSQL 접속
+  description = "Academy PostgreSQL out"
+  ip_protocol = "tcp"
+  from_port   = 3310
+  to_port     = 3310
+  cidr_ipv4   = "0.0.0.0/0" # 나가는 목적지. 인바운드가 아니므로 8080·22 공개 금지 규칙과 무관
+}
+
 # ===== Jenkins 보안 그룹: 인바운드 없음. 관리 화면은 SSM 포트 포워딩으로만 접속 =====
 resource "aws_security_group" "jenkins" {
   name = "cooking-ai-jenkins-sg"
