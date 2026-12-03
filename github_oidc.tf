@@ -78,3 +78,43 @@ resource "aws_iam_role_policy" "github_ecr_push" {
   role   = aws_iam_role.github_ecr_push.id
   policy = data.aws_iam_policy_document.github_ecr_push.json
 }
+
+# ===== W5-1: 웹 배포 역할 - 출입 조건은 ECR 역할과 같음(main 브랜치), 할 수 있는 일은 웹 버킷 올리기 + CloudFront 캐시 비우기뿐 =====
+resource "aws_iam_role" "github_web_deploy" {
+  name               = "cooking-ai-github-web-deploy"
+  assume_role_policy = data.aws_iam_policy_document.github_assume.json # 위의 신뢰 정책 재사용 (모노레포 main만)
+  # 한글 설명: GitHub Actions main 브랜치가 웹 빌드를 S3에 올리고 CloudFront 캐시를 비울 때 쓰는 역할
+  description = "GitHub Actions (main) deploys web build to S3 and invalidates CloudFront"
+}
+
+# 권한 정책: 웹 버킷 하나 + 배포 하나로만 범위 제한
+data "aws_iam_policy_document" "github_web_deploy" {
+  # s3 sync가 이미 올라간 파일과 비교하려면 목록 조회 필요 -> 대상은 "버킷 자체"
+  statement {
+    actions   = ["s3:ListBucket"]
+    resources = [aws_s3_bucket.web.arn]
+  }
+
+  # 파일 올리기·지우기(sync --delete) → 대상은 "버킷 안 객체" (ARN 뒤 /*)
+  statement {
+    actions   = ["s3:PutObject", "s3:DeleteObject"]
+    resources = ["${aws_s3_bucket.web.arn}/*"]
+  }
+
+  # 새 화면이 바로 보이도록 캐시 무효화 -> 우리 CloudFront 배포 하나만
+  statement {
+    actions   = ["cloudfront:CreateInvalidation"]
+    resources = [aws_cloudfront_distribution.web.arn]
+  }
+}
+
+resource "aws_iam_role_policy" "github_web_deploy" {
+  name   = "web-deploy"
+  role   = aws_iam_role.github_web_deploy.id
+  policy = data.aws_iam_policy_document.github_web_deploy.json
+}
+
+# W5-2에서 GitHub Secret에 넣은 역할 ARN (계정 번호 포함 -> 화면에서만 보고 채팅·문서에 붙이지 않기)
+output "github_web_deploy_role_arn" {
+  value = aws_iam_role.github_web_deploy.arn
+}
