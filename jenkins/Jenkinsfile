@@ -1,0 +1,61 @@
+// ===== 21단계: 백엔드 자동 배포 파이프라인 (ECR 새 이미지 감지 → SSM 배포 → /ready 확인) =====
+pipeline {
+    agent any // Jenkins 서버 한 대에서 실행
+
+    options {
+        disableConcurrentBuilds()                            // 배포가 동시에 두 개 돌지 않게 (먼저 실행 중이면 다음 실행은 대기)
+        timeout(time: 15, unit: 'MINUTES')                   // 멈춘 배포가 계속 붙잡고 있지 않게
+        buildDiscarder(logRotator(numToKeepStr: '50'))       // 2분마다 실행되므로 기록은 최근 50개만 보관 (디스크 20GB)
+    }
+
+    triggers {
+        cron('H/2 * * * *') // 2분마다 ECR 확인 (H: Jenkins가 정확한 초 분을 흩어서 부하 분산)
+    }
+
+    environment {
+        AWS_REGION = 'ap-southeast-2'         // 시드니 (TS-004)
+        ECR_REPO = 'cooking-ai-backend'       // 7단계 ECR 저장소
+    }
+
+    stages {
+        stage('Detect') {
+            steps {
+                script {
+                    // ECR에서 가장 최근에 push 된 이미지의 digest와 태그(커밋 SHA)를 조회
+                    def latest = sh(returnStdout: true, script: '''
+                        aws ecr describe-images \
+                          --repository-name "$ECR_REPO" \
+                          --region "$AWS_REGION" \
+                          --query 'sort_by(imageDetails, &imagePushedAt)[-1].[imageDigest,imageTags[0]]' \
+                          --output text
+                    ''').trim().split()
+                    env.NEW_DIGEST = latest[0] // sha256:... (배포·롤백 기준)
+                    env.NEW_TAG    = latest[1] // 커밋 SHA (compose 파일을 같은 커밋에서 받을 때 사용)
+                    echo "ECR 최신 이미지: ${env.NEW_TAG} (${env.NEW_DIGEST})"
+                    // 백엔드에 지금 배포된 digest 읽기 (첫 배포라 파일이 없으면 none)
+                    writeFile file: 'read-current.sh', text: '''
+                        f=/opt/oneshot/current-digest
+                        if [ -f "$f" ]; then cat "$f"; else echo none; fi
+                    '''
+                    env.CURRENT_DIGEST = sh(returnStdout: true, script: 'bash jenkins/run-on-backend.sh read-current.sh').trim()
+                    echo "백엔드 배포 중: ${env.CURRENT_DIGEST}"
+                    if (env.NEW_DIGEST == env.CURRENT_DIGEST) {
+                        echo '새 이미지 없음: 배포 건너뜀'
+                    }
+                }
+            }
+        }
+        stage('Deploy') {   // SSM Run Command로 백엔드 EC2에서 compose up
+            when { expression { env.NEW_DIGEST != env.CURRENT_DIGEST } } // 새 이미지일 때만
+            steps { echo 'TODO 21-6: SSM 배포' }
+        }
+        stage('Verify') {   // 백엔드 안에서 /ready 확인 (B안 합의)
+            when { expression { env.NEW_DIGEST != env.CURRENT_DIGEST } } // 배포했을 때만
+            steps { echo 'TODO 21-7: /ready 확인' }
+        }
+    }
+
+    post {
+        failure { echo 'TODO 22단계: 직전 digest로 롤백' }
+    }
+}
