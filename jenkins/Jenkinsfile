@@ -47,11 +47,37 @@ pipeline {
         }
         stage('Deploy') {   // SSM Run Command로 백엔드 EC2에서 compose up
             when { expression { env.NEW_DIGEST != env.CURRENT_DIGEST } } // 새 이미지일 때만
-            steps { echo 'TODO 21-6: SSM 배포' }
+            steps {
+                script {
+                    // 두 값은 백엔드에서 실행될 명령에 그대로 들어가므로 형식을 먼저 검사 (예상 밖 문자 차단)
+                    if (!(env.NEW_DIGEST ==~ /sha256:[0-9a-f]{64}/) || !(env.NEW_TAG ==~ /[0-9a-f]{40}/)) {
+                        error "이미지 정보 형식이 예상과 다름: ${env.NEW_TAG} ${env.NEW_DIGEST}"
+                    }
+                    // 배포 스크립트 앞에 두 값을 붙여 백엔드로 보냄
+                    writeFile file: 'deploy.sh', text: "NEW_DIGEST=${env.NEW_DIGEST}\nNEW_TAG=${env.NEW_TAG}\n" + readFile('jenkins/backend-deploy.sh')
+                    sh 'bash jenkins/run-on-backend.sh deploy.sh'
+                }
+            }
         }
         stage('Verify') {   // 백엔드 안에서 /ready 확인 (B안 합의)
             when { expression { env.NEW_DIGEST != env.CURRENT_DIGEST } } // 배포했을 때만
-            steps { echo 'TODO 21-7: /ready 확인' }
+            steps {
+                script {
+                    // 백엔드 안에서 /ready를 5초 간격으로 최대 12번(1분) 확인
+                    writeFile file: 'verify.sh', text: '''
+                        for i in $(seq 1 12); do
+                          if curl -fsS --max-time 5 http://localhost:8080/ready; then
+                            echo " /ready 통과 (${i}번째 시도)"
+                            exit 0
+                          fi
+                          sleep 5
+                        done
+                        echo "/ready 실패: 1분 안에 준비되지 않음"
+                        exit 1
+                    '''
+                    sh 'bash jenkins/run-on-backend.sh verify.sh'
+                }
+             }
         }
     }
 
