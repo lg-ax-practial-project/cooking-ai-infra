@@ -41,3 +41,7 @@ fi
 echo "$NEW_DIGEST" > "$STATE_DIR/current-digest"
 echo "$NEW_TAG" > "$STATE_DIR/current-tag"
 echo "배포 완료: $NEW_TAG ($NEW_DIGEST)"
+
+# 6) 디스크 정리: 실행 중인 컨테이너가 안 쓰는 이미지 삭제 (롤백 때는 pull_policy: always로 ECR에서 다시 받음, ECR은 최근 20개 보관)
+#    정리가 실패해도 배포는 이미 성공이므로 Jenkins를 실패시키지 않음
+docker image prune -af | tail -1 || echo "이미지 정리 실패(배포는 성공)" >&2
