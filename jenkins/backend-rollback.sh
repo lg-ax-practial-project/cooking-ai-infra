@@ -1,0 +1,44 @@
+#!/bin/bash
+# ===== 22단계: 백엔드 EC2 안에서 실행되는 롤백 스크립트 (배포 실패 시 Jenkins가 SSM Run Command로 보냄, root로 실행) =====
+# Jenkins가 맨 앞에 FAILED_DIGEST(실패한 이미지의 sha256:...) 한 줄을 붙여서 보낸다.
+set -euo pipefail
+: "${FAILED_DIGEST:?}" # 값이 없으면 즉시 중단
+
+export HOME=/root
+REGION=ap-southeast-2
+REPO=cooking-ai-backend
+STATE_DIR=/opt/oneshot
+read_state() { if [ -f "$STATE_DIR/$1" ]; then cat "$STATE_DIR/$1"; else echo none; fi; }
+
+# 1) 되돌릴 대상 고르기
+#    - current가 실패 이미지다 = compose up은 통과했지만 Verify에서 실패 → 그 직전(previous)으로
+#    - current가 아직 이전 이미지다 = compose up 도중 실패(컨테이너 일부가 바뀌었을 수 있음) → current를 다시 띄움
+if [ "$(read_state current-digest)" = "$FAILED_DIGEST" ]; then
+  TARGET_DIGEST=$(read_state previous-digest)
+  TARGET_TAG=$(read_state previous-tag)
+else
+  TARGET_DIGEST=$(read_state current-digest)
+  TARGET_TAG=$(read_state current-tag)
+fi
+echo "$FAILED_DIGEST" > "$STATE_DIR/failed-digest" # Jenkins Detect가 같은 실패 이미지를 2분마다 다시 배포하지 않게 기록
+if [ "$TARGET_DIGEST" = none ] || [ ! -d "$STATE_DIR/releases/$TARGET_TAG" ]; then
+  echo "롤백 대상 없음 (target: $TARGET_TAG): 수동 확인 필요" >&2
+  exit 1
+fi
+echo "롤백 대상: $TARGET_TAG ($TARGET_DIGEST)"
+
+# 2) 배포 때와 같은 방식으로 기동 (compose 파일은 배포 때 releases/<커밋>에 받아 둔 것을 그대로 사용)
+ACCOUNT=$(aws sts get-caller-identity --query Account --output text)
+REGISTRY="$ACCOUNT.dkr.ecr.$REGION.amazonaws.com"
+aws ecr get-login-password --region "$REGION" | docker login --username AWS --password-stdin "$REGISTRY"
+DEMO_TOKEN_01=$(aws ssm get-parameter --region "$REGION" --name /cooking-ai/backend/DEMO_TOKEN_01 --with-decryption --query Parameter.Value --output text)
+DEMO_TOKEN_02=$(aws ssm get-parameter --region "$REGION" --name /cooking-ai/backend/DEMO_TOKEN_02 --with-decryption --query Parameter.Value --output text)
+export DEMO_TOKEN_01 DEMO_TOKEN_02
+export BACKEND_IMAGE="$REGISTRY/$REPO@$TARGET_DIGEST"
+cd "$STATE_DIR/releases/$TARGET_TAG"
+docker compose -f compose.yaml -f compose.ec2.yaml up -d --no-build --wait --wait-timeout 180
+
+# 3) 배포 기록을 되돌린 버전으로 맞춤 (previous는 그대로 둠: 한 단계 이전까지만 롤백)
+echo "$TARGET_DIGEST" > "$STATE_DIR/current-digest"
+echo "$TARGET_TAG" > "$STATE_DIR/current-tag"
+echo "롤백 완료: $TARGET_TAG ($TARGET_DIGEST), 실패 이미지 기록: $FAILED_DIGEST"

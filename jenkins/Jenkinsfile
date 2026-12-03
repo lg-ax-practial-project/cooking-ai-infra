@@ -32,21 +32,26 @@ pipeline {
                     env.NEW_DIGEST = latest[0] // sha256:... (배포·롤백 기준)
                     env.NEW_TAG    = latest[1] // 커밋 SHA (compose 파일을 같은 커밋에서 받을 때 사용)
                     echo "ECR 최신 이미지: ${env.NEW_TAG} (${env.NEW_DIGEST})"
-                    // 백엔드에 지금 배포된 digest 읽기 (첫 배포라 파일이 없으면 none)
+                    // 백엔드의 현재 배포 digest와 마지막 실패 digest 읽기 (파일이 없으면 none)
                     writeFile file: 'read-current.sh', text: '''
-                        f=/opt/oneshot/current-digest
-                        if [ -f "$f" ]; then cat "$f"; else echo none; fi
+                        for f in current-digest failed-digest; do
+                          if [ -f /opt/oneshot/$f ]; then cat /opt/oneshot/$f; else echo none; fi
+                        done
                     '''
-                    env.CURRENT_DIGEST = sh(returnStdout: true, script: 'bash jenkins/run-on-backend.sh read-current.sh').trim()
-                    echo "백엔드 배포 중: ${env.CURRENT_DIGEST}"
-                    if (env.NEW_DIGEST == env.CURRENT_DIGEST) {
-                        echo '새 이미지 없음: 배포 건너뜀'
+                    def state = sh(returnStdout: true, script: 'bash jenkins/run-on-backend.sh read-current.sh').trim().split()
+                    env.CURRENT_DIGEST = state[0]
+                    env.FAILED_DIGEST  = state[1]
+                    echo "백엔드 배포 중: ${env.CURRENT_DIGEST} / 실패 기록: ${env.FAILED_DIGEST}"
+                    // 새 이미지이고, 이미 실패했던 이미지가 아닐 때만 배포
+                    env.SHOULD_DEPLOY = (env.NEW_DIGEST != env.CURRENT_DIGEST && env.NEW_DIGEST != env.FAILED_DIGEST).toString()
+                    if (env.SHOULD_DEPLOY != 'true') {
+                        echo '배포할 새 이미지 없음 (같은 이미지이거나 이미 실패한 이미지): 건너뜀'
                     }
                 }
             }
         }
         stage('Deploy') {   // SSM Run Command로 백엔드 EC2에서 compose up
-            when { expression { env.NEW_DIGEST != env.CURRENT_DIGEST } } // 새 이미지일 때만
+            when { expression { env.SHOULD_DEPLOY == 'true' } } // 새 이미지일 때만
             steps {
                 script {
                     // 두 값은 백엔드에서 실행될 명령에 그대로 들어가므로 형식을 먼저 검사 (예상 밖 문자 차단)
@@ -55,12 +60,13 @@ pipeline {
                     }
                     // 배포 스크립트 앞에 두 값을 붙여 백엔드로 보냄
                     writeFile file: 'deploy.sh', text: "NEW_DIGEST=${env.NEW_DIGEST}\nNEW_TAG=${env.NEW_TAG}\n" + readFile('jenkins/backend-deploy.sh')
+                    env.DEPLOY_STARTED = 'true' // post에서 롤백 여부 판단용 (Detect 실패 시에는 롤백하지 않음)
                     sh 'bash jenkins/run-on-backend.sh deploy.sh'
                 }
             }
         }
         stage('Verify') {   // 백엔드 안에서 /ready 확인 (B안 합의)
-            when { expression { env.NEW_DIGEST != env.CURRENT_DIGEST } } // 배포했을 때만
+            when { expression { env.SHOULD_DEPLOY == 'true' } } // 배포했을 때만
             steps {
                 script {
                     // 백엔드 안에서 /ready를 5초 간격으로 최대 12번(1분) 확인
@@ -77,11 +83,19 @@ pipeline {
                     '''
                     sh 'bash jenkins/run-on-backend.sh verify.sh'
                 }
-             }
+            }
         }
     }
 
     post {
-        failure { echo 'TODO 22단계: 직전 digest로 롤백' }
+        failure {
+            script {
+                // 배포를 시작했을 때만 롤백 (Detect 단계 조회 실패 같은 경우는 롤백 대상 아님)
+                if (env.DEPLOY_STARTED == 'true') {
+                    writeFile file: 'rollback.sh', text: "FAILED_DIGEST=${env.NEW_DIGEST}\n" + readFile('jenkins/backend-rollback.sh')
+                    sh 'bash jenkins/run-on-backend.sh rollback.sh'
+                }
+            }
+        }
     }
 }
