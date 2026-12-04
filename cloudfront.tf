@@ -159,3 +159,12 @@ resource "aws_vpc_security_group_ingress_rule" "backend_from_cloudfront" {
   to_port                      = 8080
   referenced_security_group_id = data.aws_security_group.cloudfront_vpc_origin.id # IP가 아니라 이 보안 그룹에서 오는 연결만
 }
+
+# W5-2: 웹 배포 워크플로가 쓸 값 (GitHub Variables에 등록, 비밀값 아님)
+output "web_bucket_name" {
+  value = aws_s3_bucket.web.id
+}
+
+output "web_distribution_id" {
+  value = aws_cloudfront_distribution.web.id
+}
