@@ -26,6 +26,7 @@ pipeline {
                         aws ecr describe-images \
                           --repository-name "$ECR_REPO" \
                           --region "$AWS_REGION" \
+                          --filter tagStatus=TAGGED \
                           --query 'sort_by(imageDetails, &imagePushedAt)[-1].[imageDigest,imageTags[0]]' \
                           --output text
                     ''').trim().split()
@@ -88,14 +89,36 @@ pipeline {
     }
 
     post {
+        success {
+            script {
+                if (env.SHOULD_DEPLOY == 'true') { // 2분마다 도는 "새 이미지 없음" 실행은 표시하지 않음
+                    reportToGitHub('success', 'Deployed to dev and /ready passed')
+                }
+            }
+        }
         failure {
             script {
                 // 배포를 시작했을 때만 롤백 (Detect 단계 조회 실패 같은 경우는 롤백 대상 아님)
                 if (env.DEPLOY_STARTED == 'true') {
                     writeFile file: 'rollback.sh', text: "FAILED_DIGEST=${env.NEW_DIGEST}\n" + readFile('jenkins/backend-rollback.sh')
-                    sh 'bash jenkins/run-on-backend.sh rollback.sh'
+                    // 롤백 성공 여부에 따라 다르게 알리기 위해 종료 코드로 받음
+                    if (sh(returnStatus: true, script: 'bash jenkins/run-on-backend.sh rollback.sh') == 0) {
+                        reportToGitHub('failure', 'Deploy failed, rolled back to the previous version')
+                    } else {
+                        reportToGitHub('error', 'Deploy AND rollback failed: dev server may be down', true)
+                    }
                 }
             }
+        }
+    }
+}
+
+// H4: 결과를 GitHub에 표시. 알림 실패가 배포 결과를 바꾸지 않게, 실패해도 UNSTABLE로만 표시
+def reportToGitHub(String state, String description, boolean openIssue = false) {
+    withCredentials([string(credentialsId: 'github-deploy-status-token', variable: 'GH_TOKEN')]) {
+        def rc = sh(returnStatus: true, script: "bash jenkins/github-report.sh ${state} '${description}' ${openIssue ? 'issue' : ''}")
+        if (rc != 0) {
+            unstable('GitHub 결과 표시 실패 (토큰 만료·권한 확인)')
         }
     }
 }
