@@ -26,7 +26,9 @@ DEMO_TOKEN_01=$(aws ssm get-parameter --region "$REGION" --name /cooking-ai/back
 DEMO_TOKEN_02=$(aws ssm get-parameter --region "$REGION" --name /cooking-ai/backend/DEMO_TOKEN_02 --with-decryption --query Parameter.Value --output text)
 # 학원 PostgreSQL 접속 주소 (API 카탈로그 조회용, TS-029)
 DATABASE_URL=$(aws ssm get-parameter --region "$REGION" --name /cooking-ai/backend/DATABASE_URL --with-decryption --query Parameter.Value --output text)
-export DEMO_TOKEN_01 DEMO_TOKEN_02 DATABASE_URL
+# Gemini 사진 인식 키 (H12, 워커가 사용)
+GEMINI_API_KEY=$(aws ssm get-parameter --region "$REGION" --name /cooking-ai/backend/GEMINI_API_KEY --with-decryption --query Parameter.Value --output text)
+export DEMO_TOKEN_01 DEMO_TOKEN_02 DATABASE_URL GEMINI_API_KEY
 export BACKEND_IMAGE="$REGISTRY/$REPO@$NEW_DIGEST" # 태그가 아닌 digest로 고정
 
 # 4) 기동: 빌드 없이 이미지만 받아 실행하고, 상태 확인(/ready 포함)이 통과할 때까지 최대 3분 대기
