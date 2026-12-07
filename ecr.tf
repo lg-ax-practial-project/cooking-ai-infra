@@ -11,21 +11,35 @@ resource "aws_ecr_repository" "backend" {
   tags = { Name = "cooking-ai-backend" }
 }
 
-# ===== 수명 주기 정책: 최근 20개만 남기고 오래된 이미지는 자동 삭제 =====
+# ===== 태그 이미지 20개 보관 + 태그 없는 이미지 7일 후 삭제 =====
 resource "aws_ecr_lifecycle_policy" "backend" {
   repository = aws_ecr_repository.backend.name
 
   # jsonencode: HCL 값을 JSON 문자열로 바꿔 줌 (따옴표·쉼표 실수 방지)
   policy = jsonencode({
-    rules = [{
-      rulePriority = 1
-      description  = "Keep last 20 images" # 설명: 최근 이미지 20개만 보관
-      selection = {
-        tagStatus   = "any"                # 태그 여부와 상관없이 모든 이미지 대상
-        countType   = "imageCountMoreThan" # 개수가 기준을 넘으면
-        countNumber = 20
+    rules = [
+      {
+        rulePriority = 1
+        description  = "Keep last 20 tagged images" # 설명: 태그 붙은 이미지(index) 최근 20개 보관
+        selection = {
+          tagStatus      = "tagged"             # 태그 있는 이미지만 대상
+          tagPatternList = ["*"]                # 어떤 태그든 (커밋 SHA 태그 전부)
+          countType      = "imageCountMoreThan" # 개수가 기준을 넘으면
+          countNumber    = 20                   # push 20번분 보관 → 직전 이미지도 최근 20번 push 안이면 보존
+        }
+        action = { type = "expire" } # 오래된 것부터 삭제
+      },
+      {
+        rulePriority = 2
+        description  = "Expire untagged images after 7 days" # 설명: 태그 없는 이미지는 7일 후 삭제
+        selection = {
+          tagStatus   = "untagged"         # 태그 없는 하위 이미지
+          countType   = "sinceImagePushed" # push된 뒤 지난 기간 기준
+          countUnit   = "days"
+          countNumber = 7
+        }
+        action = { type = "expire" } # index가 아직 가리키는 하위 이미지는 AWS가 지우지 않음
       }
-      action = { type = "expire" } # 오래된 것부터 삭제
-    }]
+    ]
   })
 }
