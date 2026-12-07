@@ -5,7 +5,6 @@ resource "aws_cloudwatch_dashboard" "main" {
   dashboard_name = "cooking-ai-dev"
 
   dashboard_body = jsonencode({
-    start = "-PT3H" # 대시보드를 열면 최근 3시간을 보여 줌
     widgets = [
       # ① CloudFront 요청 수: CloudFront 지표는 버지니아(us-east-1)에만 쌓인다
       {
@@ -15,12 +14,11 @@ resource "aws_cloudwatch_dashboard" "main" {
         width  = 12
         height = 6
         properties = {
-          title    = "CloudFront 요청수"
-          region   = "us-east-1"
-          stat     = "Sum"
-          period   = 300
-          view     = "timeSeries"
-          timezone = "+0900" # 그래프 시각을 한국 시간(UTC+9)으로 표시
+          title  = "CloudFront 요청수"
+          region = "us-east-1"
+          stat   = "Sum"
+          period = 300
+          view   = "timeSeries"
           metrics = [
             ["AWS/CloudFront", "Requests", "DistributionId", aws_cloudfront_distribution.web.id, "Region", "Global"]
           ]
@@ -34,12 +32,11 @@ resource "aws_cloudwatch_dashboard" "main" {
         width  = 12
         height = 6
         properties = {
-          title    = "CloudFront 오류율 (%)"
-          region   = "us-east-1"
-          stat     = "Average"
-          period   = 300
-          view     = "timeSeries"
-          timezone = "+0900" # 그래프 시각을 한국 시간(UTC+9)으로 표시
+          title  = "CloudFront 오류율 (%)"
+          region = "us-east-1"
+          stat   = "Average"
+          period = 300
+          view   = "timeSeries"
           metrics = [
             ["AWS/CloudFront", "4xxErrorRate", "DistributionId", aws_cloudfront_distribution.web.id, "Region", "Global"],
             ["AWS/CloudFront", "5xxErrorRate", "DistributionId", aws_cloudfront_distribution.web.id, "Region", "Global"]
@@ -54,12 +51,11 @@ resource "aws_cloudwatch_dashboard" "main" {
         width  = 12
         height = 6
         properties = {
-          title    = "EC2 CPU 사용율(%)"
-          region   = "ap-southeast-2"
-          stat     = "Average"
-          period   = 300
-          view     = "timeSeries"
-          timezone = "+0900" # 그래프 시각을 한국 시간(UTC+9)으로 표시
+          title  = "EC2 CPU 사용율(%)"
+          region = "ap-southeast-2"
+          stat   = "Average"
+          period = 300
+          view   = "timeSeries"
           metrics = [
             ["AWS/EC2", "CPUUtilization", "InstanceId", aws_instance.backend.id, { label = "backend" }],
             ["AWS/EC2", "CPUUtilization", "InstanceId", aws_instance.jenkins.id, { label = "jenkins" }]
@@ -74,12 +70,11 @@ resource "aws_cloudwatch_dashboard" "main" {
         width  = 12
         height = 6
         properties = {
-          title    = "백엔드 네트워크 (바이트)"
-          region   = "ap-southeast-2"
-          stat     = "Sum"
-          period   = 300
-          view     = "timeSeries"
-          timezone = "+0900" # 그래프 시각을 한국 시간(UTC+9)으로 표시
+          title  = "백엔드 네트워크 (바이트)"
+          region = "ap-southeast-2"
+          stat   = "Sum"
+          period = 300
+          view   = "timeSeries"
           metrics = [
             ["AWS/EC2", "NetworkIn", "InstanceId", aws_instance.backend.id],
             ["AWS/EC2", "NetworkOut", "InstanceId", aws_instance.backend.id]
