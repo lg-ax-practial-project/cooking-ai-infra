@@ -39,7 +39,9 @@ DATABASE_URL=$(aws ssm get-parameter --region "$REGION" --name /cooking-ai/backe
 GEMINI_API_KEY=$(aws ssm get-parameter --region "$REGION" --name /cooking-ai/backend/GEMINI_API_KEY --with-decryption --query Parameter.Value --output text)
 # 유튜브 참고 영상 검색 키 (H15, API가 사용)
 YOUTUBE_API_KEY=$(aws ssm get-parameter --region "$REGION" --name /cooking-ai/backend/YOUTUBE_API_KEY --with-decryption --query Parameter.Value --output text)
-export DEMO_TOKEN_01 DEMO_TOKEN_02 DATABASE_URL GEMINI_API_KEY YOUTUBE_API_KEY
+# OpenAI 사진 인식·조리 질문 키 (H18, API·워커가 사용)
+OPENAI_API_KEY=$(aws ssm get-parameter --region "$REGION" --name /cooking-ai/backend/OPENAI_API_KEY --with-decryption --query Parameter.Value --output text)
+export DEMO_TOKEN_01 DEMO_TOKEN_02 DATABASE_URL GEMINI_API_KEY YOUTUBE_API_KEY OPENAI_API_KEY
 export BACKEND_IMAGE="$REGISTRY/$REPO@$TARGET_DIGEST"
 cd "$STATE_DIR/releases/$TARGET_TAG"
 docker compose -f compose.yaml -f compose.ec2.yaml up -d --no-build --wait --wait-timeout 180

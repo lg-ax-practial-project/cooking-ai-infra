@@ -30,7 +30,9 @@ DATABASE_URL=$(aws ssm get-parameter --region "$REGION" --name /cooking-ai/backe
 GEMINI_API_KEY=$(aws ssm get-parameter --region "$REGION" --name /cooking-ai/backend/GEMINI_API_KEY --with-decryption --query Parameter.Value --output text)
 # 유튜브 참고 영상 검색 키 (H15, API가 사용)
 YOUTUBE_API_KEY=$(aws ssm get-parameter --region "$REGION" --name /cooking-ai/backend/YOUTUBE_API_KEY --with-decryption --query Parameter.Value --output text)
-export DEMO_TOKEN_01 DEMO_TOKEN_02 DATABASE_URL GEMINI_API_KEY YOUTUBE_API_KEY
+# OpenAI 사진 인식·조리 질문 키 (H18, API·워커가 사용)
+OPENAI_API_KEY=$(aws ssm get-parameter --region "$REGION" --name /cooking-ai/backend/OPENAI_API_KEY --with-decryption --query Parameter.Value --output text)
+export DEMO_TOKEN_01 DEMO_TOKEN_02 DATABASE_URL GEMINI_API_KEY YOUTUBE_API_KEY OPENAI_API_KEY
 export BACKEND_IMAGE="$REGISTRY/$REPO@$NEW_DIGEST" # 태그가 아닌 digest로 고정
 
 # 4) 기동: 빌드 없이 이미지만 받아 실행하고, 상태 확인(/ready 포함)이 통과할 때까지 최대 3분 대기
