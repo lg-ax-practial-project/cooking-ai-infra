@@ -27,3 +27,9 @@ variable "backend_allowed_cidrs" {
 # - length(...) > 0: 목록에 IP가 1개 이상 있어야 합니다.
 # - for c in ... : can(cidrhost(c, 0)): 목록의 IP를 하나씩 꺼내 CIDR 형식으로 해석되는지 검사합니다.
 # - alltrue([...]): 그 검사 결과가 모두 통과여야 합니다.
+
+# 5xx 알림을 받을 이메일 (값은 terraform.tfvars에만, Git에 올리지 않음)
+variable "alert_email" {
+  description = "Email address for backend 5xx alerts"
+  type        = string
+}
