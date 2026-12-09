@@ -1,4 +1,5 @@
 budget_email = "you@example.com"
+alert_email  = "you@example.com" # 백엔드 5xx 알림 메일 받을 주소 (H17). 예약된 예시 도메인이라 실제로 발송되지 않음
 monthly_budget_usd = "60"
 
 backend_allowed_cidrs = ["203.0.113.10/32", "198.51.100.20/32"] # 임시값: 문서 예시용 예약 IP(실제로 아무에게도 배정되지 않음). 19단계 전에 실제 팀 IP로 교체(백엔드 개발자 ip)
