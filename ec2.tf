@@ -14,7 +14,8 @@ resource "aws_instance" "backend" {
 
   # 메타데이터는 토큰 방식 (IMDSv2)만 허용 :SSRF로 역할 자격 증명이 새는 것을 막음
   metadata_options {
-    http_tokens = "required"
+    http_tokens                 = "required"
+    http_put_response_hop_limit = 1 # 토큰 응답이 서버 본체까지만 닿음 → Docker 컨테이너(한 걸음 더)는 서버 권한증을 못 받음
   }
 
   # 디스크: gp3 20GB, 암호화 (Docker 이미지 여러 개를 받을 공간)
