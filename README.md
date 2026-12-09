@@ -12,6 +12,7 @@ SSH 없이, 공개 웹훅 없이, NAT Gateway 없이.
 [![Region](https://img.shields.io/badge/region-ap--southeast--2-232F3E?logo=amazonwebservices&logoColor=white)](providers.tf)
 [![CI](https://img.shields.io/badge/CI-GitHub_Actions-2088FF?logo=githubactions&logoColor=white)](#배포-파이프라인)
 [![CD](https://img.shields.io/badge/CD-Jenkins_%2B_SSM-D24939?logo=jenkins&logoColor=white)](jenkins/Jenkinsfile)
+[![Security](https://img.shields.io/badge/deploy_gate-ECR_scan_CRITICAL_block-2E7D32?logo=amazonwebservices&logoColor=white)](jenkins/scan-gate.sh)
 
 </div>
 
