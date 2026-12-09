@@ -40,6 +40,12 @@ pipeline {
                         done
                     '''
                     def state = sh(returnStdout: true, script: 'bash jenkins/run-on-backend.sh read-current.sh').trim().split()
+                    // 서버 응답 검증: 값 2개이고 각각 digest 형식 또는 none이어야 함 (아니면 Detect 실패, 롤백 없음)
+                    // 클로저(every)는 Jenkins 샌드박스 승인이 필요할 수 있어 인덱스로 직접 검사
+                    def okValue = /sha256:[0-9a-f]{64}|none/
+                    if (state.length != 2 || !(state[0] ==~ okValue) || !(state[1] ==~ okValue)) {
+                        error "백엔드 상태 형식이 예상과 다름: ${state}"
+                    }
                     env.CURRENT_DIGEST = state[0]
                     env.FAILED_DIGEST  = state[1]
                     echo "백엔드 배포 중: ${env.CURRENT_DIGEST} / 실패 기록: ${env.FAILED_DIGEST}"
@@ -105,17 +111,27 @@ pipeline {
         }
         failure {
             script {
-                // 배포를 시작했을 때만 롤백 (Detect 단계 조회 실패 같은 경우는 롤백 대상 아님)
-                if (env.DEPLOY_STARTED == 'true') {
-                    writeFile file: 'rollback.sh', text: "FAILED_DIGEST=${env.NEW_DIGEST}\n" + readFile('jenkins/backend-rollback.sh')
-                    // 롤백 성공 여부에 따라 다르게 알리기 위해 종료 코드로 받음
-                    if (sh(returnStatus: true, script: 'bash jenkins/run-on-backend.sh rollback.sh') == 0) {
-                        reportToGitHub('failure', 'Deploy failed, rolled back to the previous version')
-                    } else {
-                        reportToGitHub('error', 'Deploy AND rollback failed: dev server may be down', true)
-                    }
-                }
+                rollbackIfDeployStarted()
             }
+        }
+        aborted {   // 타임아웃 등으로 중단된 배포도 롤백 (unsuccessful/unstable은 GitHub 알림 실패 때문에 쓰지 않음)
+            script {
+                rollbackIfDeployStarted()
+            }
+        }
+    }
+}
+
+// 롤백과 결과 표시를 한곳에: failure·aborted 공용
+def rollbackIfDeployStarted() {
+    // 배포를 시작했을 때만 롤백 (Detect 단계 조회 실패 같은 경우는 롤백 대상 아님)
+    if (env.DEPLOY_STARTED == 'true') {
+        writeFile file: 'rollback.sh', text: "FAILED_DIGEST=${env.NEW_DIGEST}\n" + readFile('jenkins/backend-rollback.sh')
+        // 롤백 성공 여부에 따라 다르게 알리기 위해 종료 코드로 받음
+        if (sh(returnStatus: true, script: 'bash jenkins/run-on-backend.sh rollback.sh') == 0) {
+            reportToGitHub('failure', 'Deploy failed, rolled back to the previous version')
+        } else {
+            reportToGitHub('error', 'Deploy AND rollback failed: dev server may be down', true)
         }
     }
 }
