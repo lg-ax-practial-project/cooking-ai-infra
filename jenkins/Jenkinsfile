@@ -54,6 +54,31 @@ pipeline {
                     if (env.SHOULD_DEPLOY != 'true') {
                         echo '배포할 새 이미지 없음 (같은 이미지이거나 이미 실패한 이미지): 건너뜀'
                     }
+                    // H21: 새 이미지일 때만 배포 전 OS 패키지 취약점 검사 (결과는 scan-gate.sh가 한 단어로 돌려줌)
+                    if (env.SHOULD_DEPLOY == 'true') {
+                        // 태그는 GitHub 알림 주소에 들어가므로 먼저 형식 검사 (digest는 scan-gate.sh가 검사)
+                        if (!(env.NEW_TAG ==~ /[0-9a-f]{40}/)) {
+                            error "이미지 태그 형식이 예상과 다름: ${env.NEW_TAG}"
+                        }
+                        def gate = sh(returnStdout: true, script: 'bash jenkins/scan-gate.sh').trim()
+                        echo "취약점 검사 결과: ${gate}"
+                        // 예상한 네 가지 모양이 아니면 배포하지 않음 (P4와 같은 방식, GitHub 알림 문구에 들어가는 값 제한)
+                        if (!(gate ==~ /PASS|WAIT|BLOCK [0-9]+|FAILOPEN [A-Za-z_-]+/)) {
+                            error "취약점 검사 출력이 예상과 다름: ${gate}"
+                        }
+                        if (gate == 'WAIT') {
+                            env.SHOULD_DEPLOY = 'false' // 스캔 진행 중: 이번엔 건너뛰고 2분 뒤 다시 확인
+                            echo '스캔이 아직 안 끝남: 2분 뒤 다시 확인'
+                        } else if (gate.startsWith('BLOCK')) {
+                            env.SHOULD_DEPLOY = 'false' // 배포 안 함 (현재 버전 유지, 배포 시작 전이라 롤백 없음)
+                            // 같은 이미지를 2분마다 다시 막지 않도록 서버 실패 기록에 남김 (배포와 같은 잠금 안에서)
+                            writeFile file: 'mark-failed.sh', text: "echo ${env.NEW_DIGEST} > /opt/oneshot/failed-digest\n"
+                            sh 'bash jenkins/run-on-backend.sh mark-failed.sh'
+                            reportToGitHub('failure', "Blocked: ${gate.substring(6)} CRITICAL OS vulnerabilities")
+                        } else if (gate.startsWith('FAILOPEN')) {
+                            env.SCAN_NOTE = " (scan unavailable: ${gate.substring(9)})" // 통과시키되 GitHub에 표시
+                        }
+                    }
                 }
             }
         }
@@ -105,7 +130,7 @@ pipeline {
         success {
             script {
                 if (env.SHOULD_DEPLOY == 'true') { // 2분마다 도는 "새 이미지 없음" 실행은 표시하지 않음
-                    reportToGitHub('success', 'Deployed to dev and /ready passed')
+                    reportToGitHub('success', 'Deployed to dev and /ready passed' + (env.SCAN_NOTE ?: ''))
                 }
             }
         }
