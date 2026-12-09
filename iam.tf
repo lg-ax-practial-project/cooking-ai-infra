@@ -69,6 +69,14 @@ data "aws_iam_policy_document" "jenkins_deploy" {
     resources = ["arn:aws:ecr:${local.region}:${local.account_id}:repository/${local.ecr_backend_repo}"]
   }
 
+  # H21: 배포 전 OS 패키지 취약점 차단 - 같은 백엔드 저장소에서 목차(manifest)와 스캔 결과만 읽기
+  # (이미지 내용 다운로드 권한 GetDownloadUrlForLayer는 주지 않음)
+  statement {
+    sid       = "ReadBackendScanResults"
+    actions   = ["ecr:BatchGetImage", "ecr:DescribeImageScanFindings"]
+    resources = ["arn:aws:ecr:${local.region}:${local.account_id}:repository/${local.ecr_backend_repo}"]
+  }
+
   # 배포 명령은 Role=backend 태그가 붙은 EC2에만 보낼 수 있음
   statement {
     sid       = "SendCommandToBackendOnly"
