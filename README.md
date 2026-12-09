@@ -67,7 +67,7 @@ flowchart LR
 ```
 
 - **네트워크**: 퍼블릭 서브넷 2개(`10.0.1.0/24`, `10.0.2.0/24`)와 프라이빗 서브넷 2개(`10.0.11.0/24`, `10.0.12.0/24`), 두 가용 영역(2a·2b). 두 EC2는 퍼블릭 서브넷에서 인터넷 게이트웨이로 바로 나갑니다.
-- **진입점**: CloudFront는 HTTP를 HTTPS로 넘기고(`redirect-to-https`), `/v1/*`만 백엔드로 보냅니다. 백엔드 보안 그룹은 IP가 아니라 **CloudFront VPC 오리진 보안 그룹에서 오는 연결**만 8080으로 받습니다.
+- **진입점**: CloudFront는 HTTP를 HTTPS로 넘기고(`redirect-to-https`), `/v1/*`만 백엔드로 보냅니다. 백엔드 보안 그룹의 8080 인바운드는 두 종류뿐입니다: **CloudFront VPC 오리진 보안 그룹에서 오는 연결**(시연 경로)과, 개발용으로 허용한 IP(`backend_allowed_cidrs`)에서 백엔드 고정 IP로 오는 직접 연결.
 - **EC2 공통**: IMDSv2 강제(`http_tokens = required`), 루트 볼륨 gp3 20GB 암호화, 첫 부팅 때 스왑 2GB.
 
 ## 배포 파이프라인
@@ -103,19 +103,20 @@ sequenceDiagram
     end
 ```
 
-- **같은 이미지 재시도 방지**: 실패한 digest를 서버에 기록하고, 다음 감지에서 그 이미지는 다시 배포하지 않습니다.
-- **직렬화**: 배포·검증·롤백은 백엔드의 `flock` 잠금 하나로 순서대로만 실행됩니다. Jenkins도 동시 빌드를 막습니다(`disableConcurrentBuilds`).
+- **같은 이미지 재시도 방지**: 마지막으로 실패한 digest 하나를 서버에 기록하고, 다음 감지에서 그 이미지는 다시 배포하지 않습니다.
+- **직렬화**: 배포·검증·롤백 명령은 SSM 호출마다 백엔드의 `flock` 잠금을 잡아 순서대로만 실행됩니다. Jenkins도 동시 빌드를 막습니다(`disableConcurrentBuilds`).
 - **배포 후 점검**: `/ready`가 배포 판정 기준이고, 학원 PostgreSQL 연결은 경고만 남깁니다(판정은 바꾸지 않음).
+- **결과 표시**: GitHub 상태·이슈는 보고 요청이 성공해야 표시되며, 보고 실패는 배포 결과를 바꾸지 않습니다(빌드는 UNSTABLE).
 
 ## 설계 결정과 트레이드오프
 
 | 결정 | 이유 | 감수한 것 |
 | --- | --- | --- |
-| **Pull 방식 CD** (Jenkins가 ECR을 2분마다 조회) | 공개 웹훅이 필요 없어 Jenkins에 들어오는 포트를 하나도 열지 않음 | 병합 후 반영까지 최대 2분 대기 |
+| **Pull 방식 CD** (Jenkins가 ECR을 2분마다 조회) | 공개 웹훅이 필요 없어 Jenkins에 들어오는 포트를 하나도 열지 않음 | 감지 주기 2분이 더해짐 (병합 후 반영 시간 = CI + 감지 대기 + 기동·검증) |
 | **SSH 대신 SSM** | 키 관리·포트 개방 없이 IAM 권한으로 접속과 명령 실행을 통제 | SSM 에이전트와 IAM 설정에 의존 |
 | **digest 기준 배포 + IMMUTABLE 태그** | 같은 태그가 다른 이미지를 가리키는 일을 원천 차단, 롤백 대상이 정확함 | 태그 재사용 불가 |
 | **NAT Gateway 없음** (EC2를 퍼블릭 서브넷에) | NAT Gateway 상시 요금 회피 | 서버가 퍼블릭 서브넷에 있으므로 보안 그룹·IMDSv2로 방어 |
-| **CloudFront VPC 오리진** | 백엔드 8080을 인터넷에 열지 않고 HTTPS 진입점 제공 | CloudFront↔EC2 구간은 AWS 내부 HTTP |
+| **CloudFront VPC 오리진** | 백엔드 8080을 인터넷 전체에 열지 않고 HTTPS 진입점 제공 | CloudFront↔EC2 구간은 AWS 내부 HTTP |
 | **S3 네이티브 상태 잠금** | Terraform 1.10+ `use_lockfile`로 DynamoDB 테이블 불필요 | Terraform 1.10 미만 사용 불가 |
 | **EC2 1대 + Compose** (`t3.small` + 스왑) | 시연 규모에 맞는 최소 비용 | 단일 인스턴스라 고가용성 없음 |
 | **학원 PostgreSQL** (RDS 없음) | 비용, 팀 공용 DB | 외부 DB 가용성에 의존, `DATABASE_URL` 하나로 교체 가능하게 설계 |
@@ -126,31 +127,31 @@ sequenceDiagram
 
 | 누군가 이 저장소를 클론해서 | 결과 |
 | --- | --- |
-| `terraform apply`를 실행하면 | 그 사람의 AWS 계정에 같은 구성이 새로 생길 뿐, 이 인프라에는 닿지 않음 |
-| 상태 버킷에 접근하려 하면 | 퍼블릭 접근 4종 차단 + 서버 측 암호화, 계정 권한 없이는 읽을 수 없음 |
+| `terraform init`·`apply`를 그대로 실행하면 | `backend.tf`가 이 계정의 상태 버킷을 가리키므로 권한이 없으면 `init`부터 실패. 자기 계정에서 쓰려면 버킷 이름을 바꿔 별도 상태로 시작해야 하고, 그때는 그 사람 계정에 별도 구성이 생김 |
+| 상태 버킷에 접근하려 하면 | 퍼블릭 접근 4종 차단 + 서버 측 암호화(AES256), 이 계정의 권한 없이는 읽을 수 없음 |
 | 자기 저장소에서 Actions로 ECR push를 시도하면 | OIDC 역할이 `aud = sts.amazonaws.com`이고 **모노레포 `main` 브랜치**에서 온 토큰만 신뢰 |
 | Jenkins 스크립트를 실행하면 | SSM 명령은 이 계정 권한이 있어야 하고, 대상도 `Role=backend` 태그 인스턴스로 제한 |
 | 서버에 직접 접속하려 하면 | SSH 22·Jenkins 8080 미개방, 백엔드 8080 직접 접속은 허용 IP만(목록은 Git 밖 `terraform.tfvars`) |
 
 **최소 권한 요약**
 
-- GitHub Actions ECR 역할: 이미지 업로드에 필요한 ECR 동작만.
-- GitHub Actions 웹 배포 역할: 웹 버킷 객체 쓰기·삭제와 CloudFront 무효화만.
-- Jenkins 역할: ECR 조회, `Role=backend` 인스턴스에 대한 SSM 명령 실행과 결과 조회만.
-- 백엔드 역할: SSM 접속, ECR pull, `/cooking-ai/backend/` 비밀값 읽기, 로그 쓰기(로그 스트림 생성·이벤트 전송)만.
+- GitHub Actions ECR 역할: 이미지 업로드에 필요한 ECR 동작(+ 업로드 확인용 조회).
+- GitHub Actions 웹 배포 역할: 웹 버킷 목록 조회·객체 쓰기·삭제와 CloudFront 무효화.
+- Jenkins 역할: AWS 관리형 `AmazonSSMManagedInstanceCore` + ECR 조회 + `Role=backend` 인스턴스에만 SSM 명령 실행, 명령 결과 조회(리소스 지정 불가 동작이라 `*`). 백엔드 비밀값은 **명시적 Deny**로 읽지 못함.
+- 백엔드 역할: AWS 관리형 `AmazonSSMManagedInstanceCore`·`AmazonEC2ContainerRegistryPullOnly` + `/cooking-ai/backend/` 비밀값 읽기 + 로그 쓰기(로그 스트림 생성·이벤트 전송).
 
 **비밀값**: SSM Parameter Store `/cooking-ai/backend/` 아래 SecureString으로 두고, 배포·롤백 스크립트가 실행 시점에 읽어 컨테이너에 전달합니다. 저장소에는 이름만 있습니다.
 
 `DATABASE_URL` · `DEMO_TOKEN_01` · `DEMO_TOKEN_02` · `GEMINI_API_KEY` · `OPENAI_API_KEY` · `YOUTUBE_API_KEY`
 
-**Git에 올리지 않는 것**: `terraform.tfvars`, `*.tfstate`, `*.tfplan`, `.env`, AWS 자격 증명, 계정 번호, 서버 IP (`.gitignore`로 차단).
+**Git에 올리지 않는 것**: `terraform.tfvars`, `*.tfstate`, `*.tfplan`, `.env`는 `.gitignore`로 막고, AWS 자격 증명·계정 번호·서버 IP는 문서·코드에 쓰지 않는 규칙으로 지킵니다(`.gitignore`는 파일 이름만 거르고 내용은 검사하지 않음).
 
 ## 관측과 알림
 
 | 무엇을 | 어떻게 | 정의 |
 | --- | --- | --- |
 | 애플리케이션 로그 | CloudWatch 로그 그룹, 7일 보관 | [`logs.tf`](logs.tf) |
-| 서버 오류 | 5분 동안 5xx 응답 1건 이상이면 SNS 이메일 | [`alerts.tf`](alerts.tf) |
+| 서버 오류 | 백엔드 접근 로그에서 5xx 응답이 5분 동안 1건 이상이면 SNS 이메일 (구독 확인 필요) | [`alerts.tf`](alerts.tf) |
 | 시연 대시보드 | CloudWatch 대시보드 `cooking-ai-dev` (CloudFront 요청 수 등) | [`dashboard.tf`](dashboard.tf) |
 | 배포 결과 | 모노레포 커밋 옆 `deploy/dev` 상태, 롤백 실패 시 이슈 | [`jenkins/github-report.sh`](jenkins/github-report.sh) |
 | 컨테이너 로그 크기 | json-file 로그 회전 (모노레포 `compose.ec2.yaml`) | 모노레포 |
@@ -159,7 +160,7 @@ sequenceDiagram
 
 - **월 예산 알림**: 실제 비용 50% 초과, 월말 예측 100% 초과 시 이메일. 크레딧을 빼고 계산해서 크레딧이 줄어드는 속도를 볼 수 있습니다([`budget.tf`](budget.tf)).
 - **만들지 않는 것**: NAT Gateway, ALB, RDS.
-- **자동 정리**: ECR은 태그 이미지 최근 20개만 보관하고 태그 없는 이미지는 push 후 7일에 만료. 배포 스크립트는 컨테이너 기동 뒤 서버에서 안 쓰는 이미지를 지웁니다(롤백 때는 ECR에서 다시 받음).
+- **자동 정리**: ECR은 태그 이미지 최근 20개만 보관하고 태그 없는 이미지는 push 후 7일에 만료(태그 이미지가 아직 참조하는 하위 이미지는 AWS가 남김). 배포 스크립트는 컨테이너 기동 뒤 서버에서 안 쓰는 이미지를 지웁니다(롤백 때는 ECR에서 다시 받음).
 - **CloudFront**: `PriceClass_200`(한국 포함, 가장 비싼 일부 지역 제외).
 
 > 예산 알림은 비용 발생을 **막지 않습니다**. 알림을 받으면 사람이 조치해야 합니다.
@@ -233,7 +234,7 @@ terraform apply    # plan을 검토한 뒤에만
 - [x] CloudWatch 로그 · 5xx 알림 · 대시보드, ECR 정리 정책
 - [ ] 실폰 E2E 시험 (2026-12-15)
 - [ ] 파이프라인 변경 동결 (2026-12-16부터)
-- [ ] 발표 (2026-12-22) 후 `terraform destroy`로 정리
+- [ ] 발표 (2026-12-22) 후 `terraform destroy`로 앱 인프라 정리 (상태 버킷은 `prevent_destroy`라 별도 정리)
 
 ---
 
