@@ -169,4 +169,10 @@ def reportToGitHub(String state, String description, boolean openIssue = false) 
             unstable('GitHub 결과 표시 실패 (토큰 만료·권한 확인)')
         }
     }
+    // H23: 팀 채팅에도 같은 결과를 알림. 실패해도 배포 결과는 바꾸지 않음
+    withCredentials([string(credentialsId: 'teams-webhook-url', variable: 'TEAMS_WEBHOOK')]) {
+        if (sh(returnStatus: true, script: "bash jenkins/teams-report.sh ${state} '${description}'") != 0) {
+            unstable('Teams 알림 실패 (웹훅 URL·워크플로 확인)')
+        }
+    }    
 }
