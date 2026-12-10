@@ -44,7 +44,7 @@ LG AX 실전 프로젝트 팀 **오맡기세(5MAKASE)** 의 인프라 저장소�
 | **런타임** | 백엔드 EC2 1대 (`t3.small`, Docker Compose: api · worker · redis) |
 | **프런트·진입점** | CloudFront 한 주소: 화면은 S3, API(`/v1/*`)는 VPC 오리진으로 백엔드 |
 | **서버 접속** | AWS SSM만 사용. SSH(22)와 Jenkins(8080)는 인터넷에 열지 않음 |
-| **관측** | CloudWatch 로그(7일) · 5xx 이메일 알림 · 대시보드 · 배포 결과를 GitHub 커밋 상태로 표시 |
+| **관측** | CloudWatch 로그(7일) · 5xx 알림(이메일 + Teams) · 대시보드 · 배포 결과를 GitHub 커밋 상태와 Teams로 표시 |
 
 ## 아키텍처
 
@@ -65,6 +65,9 @@ flowchart LR
     be -- "비밀값 조회" --> ssm["SSM Parameter Store"]
     be -- "포트 3310" --> db[("학원 PostgreSQL")]
     be -- "로그" --> cw["CloudWatch<br/>로그 · 5xx 알림 · 대시보드"]
+    cw -- "SNS" --> lambda["Lambda<br/>카드 형식 변환"]
+    lambda --> teams["Teams 팀 채팅"]
+    jk -- "배포 결과" --> teams
 ```
 
 - **네트워크**: 퍼블릭 서브넷 2개(`10.0.1.0/24`, `10.0.2.0/24`)와 프라이빗 서브넷 2개(`10.0.11.0/24`, `10.0.12.0/24`), 두 가용 영역(2a·2b). 두 EC2는 퍼블릭 서브넷에서 인터넷 게이트웨이로 바로 나갑니다.
@@ -153,8 +156,10 @@ sequenceDiagram
 | --- | --- | --- |
 | 애플리케이션 로그 | CloudWatch 로그 그룹, 7일 보관 | [`logs.tf`](logs.tf) |
 | 서버 오류 | 백엔드 접근 로그에서 5xx 응답이 5분 동안 1건 이상이면 SNS 이메일 (구독 확인 필요) | [`alerts.tf`](alerts.tf) |
+| 서버 오류 → 팀 채팅 | 같은 SNS 토픽을 Lambda가 구독해 Teams 카드로 바꿔 전송 (Lambda는 자기 로그 그룹 쓰기 권한만) | [`teams_alarm.tf`](teams_alarm.tf), [`lambda/teams_alarm.py`](lambda/teams_alarm.py) |
 | 시연 대시보드 | CloudWatch 대시보드 `cooking-ai-dev` (CloudFront 요청 수 등) | [`dashboard.tf`](dashboard.tf) |
-| 배포 결과 | 모노레포 커밋 옆 `deploy/dev` 상태, 롤백 실패 시 이슈 | [`jenkins/github-report.sh`](jenkins/github-report.sh) |
+| 배포 결과 | 모노레포 커밋 옆 `deploy/dev` 상태, 롤백 실패 시 이슈. 같은 결과를 Teams 카드로도 전송. 알림이 실패해도 배포 결과·롤백은 바뀌지 않음(UNSTABLE 표시만) | [`jenkins/github-report.sh`](jenkins/github-report.sh), [`jenkins/teams-report.sh`](jenkins/teams-report.sh) |
+| CI 실패 | 모노레포 main의 CI·web-deploy가 실패하면 Teams 카드 (모노레포 `notify-failure.yml`) | 모노레포 |
 | 컨테이너 로그 크기 | json-file 로그 회전 (모노레포 `compose.ec2.yaml`) | 모노레포 |
 
 ## 비용 가드레일
@@ -163,6 +168,7 @@ sequenceDiagram
 - **만들지 않는 것**: NAT Gateway, ALB, RDS.
 - **자동 정리**: ECR은 태그 이미지 최근 20개만 보관하고 태그 없는 이미지는 push 후 7일에 만료(태그 이미지가 아직 참조하는 하위 이미지는 AWS가 남김). 배포 스크립트는 컨테이너 기동 뒤 서버에서 안 쓰는 이미지를 지웁니다(롤백 때는 ECR에서 다시 받음).
 - **CloudFront**: `PriceClass_200`(한국 포함, 가장 비싼 일부 지역 제외).
+- **Teams 알림 Lambda**: 알람이 ALARM으로 바뀔 때만 실행(최대 5분에 1번). Lambda 상시 무료 한도(월 100만 요청) 안이고 로그는 7일 보관.
 
 > 예산 알림은 비용 발생을 **막지 않습니다**. 알림을 받으면 사람이 조치해야 합니다.
 
@@ -184,8 +190,11 @@ sequenceDiagram
 ├── cloudfront.tf         # 웹 버킷, CloudFront, VPC 오리진
 ├── logs.tf               # CloudWatch 로그
 ├── alerts.tf             # 5xx 알림
+├── teams_alarm.tf        # 5xx 알림 → Lambda → Teams
 ├── dashboard.tf          # CloudWatch 대시보드
 ├── budget.tf             # 예산 알림
+├── lambda/
+│   └── teams_alarm.py    # SNS 알람 메시지를 Teams 카드로 변환
 ├── scripts/
 │   ├── backend-init.sh   # 백엔드 첫 부팅: 스왑, Docker, Compose(체크섬 검증)
 │   └── jenkins-init.sh   # Jenkins 첫 부팅: 스왑, Java 21, Jenkins
@@ -194,7 +203,8 @@ sequenceDiagram
     ├── run-on-backend.sh # SSM Run Command 실행 + 서버 잠금
     ├── backend-deploy.sh # 서버에서 실행: 비밀값 조회, digest pull, compose up
     ├── backend-rollback.sh
-    └── github-report.sh  # 배포 결과를 GitHub에 표시
+    ├── github-report.sh  # 배포 결과를 GitHub에 표시
+    └── teams-report.sh   # 배포 결과를 Teams 팀 채팅에 표시
 ```
 
 ## 시작하기
@@ -221,9 +231,9 @@ terraform plan     # 바뀔 내용을 먼저 확인
 terraform apply    # plan을 검토한 뒤에만
 ```
 
-- `terraform.tfvars`에는 예시에 없는 `alert_email`(5xx 알림 받을 주소)도 넣어야 합니다. 기본값이 없습니다.
+- `terraform.tfvars`에는 예시에 없는 `alert_email`(5xx 알림 받을 주소)과 `teams_webhook_url`(Teams 워크플로 웹훅 URL, 비밀값)도 넣어야 합니다. 기본값이 없습니다.
 - `backend.tf`의 상태 버킷 이름은 이 계정 것입니다. 다른 계정에서 쓰려면 bootstrap에서 만든 버킷 이름으로 바꿉니다.
-- Jenkins는 이 저장소의 `jenkins/` 스크립트를 직접 읽어 실행합니다. Jenkins 작업 설정과 자격 증명(GitHub 토큰)은 저장소 밖에서 관리합니다.
+- Jenkins는 이 저장소의 `jenkins/` 스크립트를 직접 읽어 실행합니다. Jenkins 작업 설정과 자격 증명(GitHub 토큰 `github-deploy-status-token`, Teams 웹훅 `teams-webhook-url`)은 저장소 밖에서 관리합니다.
 
 ## 현황과 로드맵
 
@@ -233,6 +243,7 @@ terraform apply    # plan을 검토한 뒤에만
 - [x] CloudFront 웹 시연 주소 (HTTPS, VPC 오리진)
 - [x] 머지 큐, 배포 결과 GitHub 표시, 배포·롤백 잠금
 - [x] CloudWatch 로그 · 5xx 알림 · 대시보드, ECR 정리 정책
+- [x] Teams 팀 채팅 알림: 배포 결과 · main CI 실패 · 5xx 알람
 - [ ] 실폰 E2E 시험 (2026-12-15)
 - [ ] 파이프라인 변경 동결 (2026-12-16부터)
 - [ ] 발표 (2026-12-22) 후 `terraform destroy`로 앱 인프라 정리 (상태 버킷은 `prevent_destroy`라 별도 정리)
