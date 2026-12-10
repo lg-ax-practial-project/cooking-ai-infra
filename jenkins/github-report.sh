@@ -12,10 +12,15 @@ api() { # GitHub REST API에 POST (실패하면 curl이 0이 아닌 값으로 �
     -d "$2" > /dev/null
 }
 
+# 두 요청은 서로 독립: 상태 표시가 실패해도 긴급 이슈는 반드시 시도 (set -e로 중간에 끝나지 않게 || 로 받음)
+rc=0
+
 # 1) 이미지와 같은 커밋(NEW_TAG = 커밋 SHA)에 배포 결과 표시
-api "statuses/$NEW_TAG" "{\"state\":\"$1\",\"context\":\"deploy/dev\",\"description\":\"$2\"}"
+api "statuses/$NEW_TAG" "{\"state\":\"$1\",\"context\":\"deploy/dev\",\"description\":\"$2\"}" || rc=1
 
 # 2) 롤백까지 실패했을 때만 이슈로 팀에 기록
 if [ "${3:-}" = issue ]; then
-  api issues "{\"title\":\"URGENT: dev rollback failed ($NEW_TAG)\",\"body\":\"Deploy of $NEW_TAG failed and the automatic rollback also failed. The dev server may be down. The infra owner must check Jenkins.\"}"
+  api issues "{\"title\":\"URGENT: dev rollback failed ($NEW_TAG)\",\"body\":\"Deploy of $NEW_TAG failed and the automatic rollback also failed. The dev server may be down. The infra owner must check Jenkins.\"}" || rc=1
 fi
+
+exit $rc # 하나라도 실패했으면 Jenkins가 UNSTABLE로 표시
