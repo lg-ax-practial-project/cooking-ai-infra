@@ -170,9 +170,16 @@ def reportToGitHub(String state, String description, boolean openIssue = false) 
         }
     }
     // H23: 팀 채팅에도 같은 결과를 알림. 실패해도 배포 결과는 바꾸지 않음
-    withCredentials([string(credentialsId: 'teams-webhook-url', variable: 'TEAMS_WEBHOOK')]) {
-        if (sh(returnStatus: true, script: "bash jenkins/teams-report.sh ${state} '${description}'") != 0) {
-            unstable('Teams 알림 실패 (웹훅 URL·워크플로 확인)')
+    // withCredentials는 자격 증명이 없으면 예외를 던짐 → post success에서 빌드가 FAILURE가 되고 롤백도 안 되므로 try로 감쌈
+    try {
+        withCredentials([string(credentialsId: 'teams-webhook-url', variable: 'TEAMS_WEBHOOK')]) {
+            if (sh(returnStatus: true, script: "bash jenkins/teams-report.sh ${state} '${description}'") != 0) {
+                unstable('Teams 알림 실패 (웹훅 URL·워크플로 확인)')
+            }
         }
-    }    
+    } catch (org.jenkinsci.plugins.workflow.steps.FlowInterruptedException e) {
+        throw e // 사람이 중단했거나 타임아웃이 난 경우는 삼키지 않고 그대로 전달
+    } catch (e) {
+        unstable("Teams 알림 실패: ${e.message}")
+    }
 }

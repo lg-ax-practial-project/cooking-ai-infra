@@ -7,7 +7,7 @@ set -euo pipefail
 
 REPO=lg-ax-practial-project/one-shot-one-cook
 api() { # GitHub REST API에 POST (실패하면 curl이 0이 아닌 값으로 끝남)
-  curl -fsS -X POST "https://api.github.com/repos/$REPO/$1" \
+  curl -fsS --max-time 20 -X POST "https://api.github.com/repos/$REPO/$1" \
     -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" \
     -d "$2" > /dev/null
 }

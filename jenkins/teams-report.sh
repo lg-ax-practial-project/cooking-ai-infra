@@ -8,7 +8,7 @@ set -euo pipefail
 TEXT="[dev deploy] $1: $2 (commit ${NEW_TAG:0:7})"
 
 # Teams 워크플로가 받는 형식: type=message + Adaptive Card 첨부 1개
-curl -fsS -X POST "$TEAMS_WEBHOOK" -H "Content-Type: application/json" -d @- > /dev/null <<EOF
+curl -fsS --max-time 20 -X POST "$TEAMS_WEBHOOK" -H "Content-Type: application/json" -d @- > /dev/null <<EOF
 {"type":"message","attachments":[{"contentType":"application/vnd.microsoft.card.adaptive","contentUrl":null,
 "content":{"\$schema":"http://adaptivecards.io/schemas/adaptive-card.json","type":"AdaptiveCard","version":"1.2",
 "body":[{"type":"TextBlock","text":"$TEXT","wrap":true}]}}]}
