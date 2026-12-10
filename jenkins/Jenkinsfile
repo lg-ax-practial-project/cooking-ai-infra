@@ -163,11 +163,18 @@ def rollbackIfDeployStarted() {
 
 // H4: 결과를 GitHub에 표시. 알림 실패가 배포 결과를 바꾸지 않게, 실패해도 UNSTABLE로만 표시
 def reportToGitHub(String state, String description, boolean openIssue = false) {
-    withCredentials([string(credentialsId: 'github-deploy-status-token', variable: 'GH_TOKEN')]) {
-        def rc = sh(returnStatus: true, script: "bash jenkins/github-report.sh ${state} '${description}' ${openIssue ? 'issue' : ''}")
-        if (rc != 0) {
-            unstable('GitHub 결과 표시 실패 (토큰 만료·권한 확인)')
+    // 자격 증명 예외가 나도 아래 Teams 알림은 보내고, 배포 결과는 바꾸지 않음 (Teams 블록과 같은 방식)
+    try {
+        withCredentials([string(credentialsId: 'github-deploy-status-token', variable: 'GH_TOKEN')]) {
+            def rc = sh(returnStatus: true, script: "bash jenkins/github-report.sh ${state} '${description}' ${openIssue ? 'issue' : ''}")
+            if (rc != 0) {
+                unstable('GitHub 결과 표시 실패 (토큰 만료·권한 확인)')
+            }
         }
+    } catch (org.jenkinsci.plugins.workflow.steps.FlowInterruptedException e) {
+        throw e // 사람이 중단했거나 타임아웃이 난 경우는 그대로 전달
+    } catch (e) {
+        unstable("GitHub 결과 표시 실패: ${e.message}")
     }
     // H23: 팀 채팅에도 같은 결과를 알림. 실패해도 배포 결과는 바꾸지 않음
     // withCredentials는 자격 증명이 없으면 예외를 던짐 → post success에서 빌드가 FAILURE가 되고 롤백도 안 되므로 try로 감쌈
