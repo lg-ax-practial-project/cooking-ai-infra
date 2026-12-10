@@ -33,3 +33,9 @@ variable "alert_email" {
   description = "Email address for backend 5xx alerts"
   type        = string
 }
+
+variable "teams_webhook_url" {
+  description = "Teams team chat workflow webhook URL for alarm notifications"
+  type        = string
+  sensitive   = true
+}

@@ -19,3 +19,5 @@ crash.*.log
 # 6. 혹시 모를 환경 변수 파일
 .env
 !.env.example
+.build/
+__pycache__/
