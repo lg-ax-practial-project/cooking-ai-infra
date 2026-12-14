@@ -42,6 +42,7 @@ LG AX 실전 프로젝트 팀 **오맡기세(5MAKASE)** 의 인프라 저장소�
 | **CD** | Jenkins가 2분마다 ECR을 **당겨서(pull) 감지** → SSM Run Command로 배포 → `/ready` 검증 → 실패 시 자동 롤백 |
 | **배포 단위** | 이미지 **digest** (태그 = 커밋 SHA, 태그 변경 불가 `IMMUTABLE`) |
 | **런타임** | 백엔드 EC2 1대 (`t3.small`, Docker Compose: api · worker · redis) |
+| **DB** | RDS PostgreSQL 16 + pgvector (프라이빗 서브넷, 백엔드에서만 접속) — 2026-12-15 학원 PostgreSQL에서 전환 |
 | **프런트·진입점** | CloudFront 한 주소: 화면은 S3, API(`/v1/*`)는 VPC 오리진으로 백엔드 |
 | **서버 접속** | AWS SSM만 사용. SSH(22)와 Jenkins(8080)는 인터넷에 열지 않음 |
 | **관측** | CloudWatch 로그(7일) · 5xx 알림(이메일 + Teams) · 대시보드 · 배포 결과를 GitHub 커밋 상태와 Teams로 표시 |
@@ -57,13 +58,15 @@ flowchart LR
     subgraph vpc["VPC 10.0.0.0/16 · ap-southeast-2 (NAT 없음)"]
         be["백엔드 EC2 t3.small<br/>api · worker · redis"]
         jk["Jenkins EC2 t3.small<br/>(들어오는 포트 없음)"]
+        rds[("RDS PostgreSQL 16<br/>+ pgvector (프라이빗)")]
     end
 
     jk -- "SSM Run Command" --> be
     jk -- "최신 digest 조회" --> ecr["ECR<br/>cooking-ai-backend"]
     be -- "이미지 pull (digest)" --> ecr
     be -- "비밀값 조회" --> ssm["SSM Parameter Store"]
-    be -- "포트 3310" --> db[("학원 PostgreSQL")]
+    be -- "5432" --> rds
+    be -. "12/15 전환 전" .-> db[("학원 PostgreSQL")]
     be -- "로그" --> cw["CloudWatch<br/>로그 · 5xx 알림 · 대시보드"]
     cw -- "SNS" --> lambda["Lambda<br/>카드 형식 변환"]
     lambda --> teams["Teams 팀 채팅"]
@@ -109,7 +112,7 @@ sequenceDiagram
 
 - **같은 이미지 재시도 방지**: 마지막으로 실패한 digest 하나를 서버에 기록하고, 다음 감지에서 그 이미지는 다시 배포하지 않습니다.
 - **직렬화**: 배포·검증·롤백 명령은 SSM 호출마다 백엔드의 `flock` 잠금을 잡아 순서대로만 실행됩니다. Jenkins도 동시 빌드를 막습니다(`disableConcurrentBuilds`).
-- **배포 후 점검**: `/ready`가 배포 판정 기준이고, 학원 PostgreSQL 연결은 경고만 남깁니다(판정은 바꾸지 않음).
+- **배포 후 점검**: `/ready`(Redis + 기록 저장소 PostgreSQL 연결 확인)가 배포 판정 기준입니다. 12/13 기록 저장소를 PostgreSQL로 옮긴 뒤로 DB 장애는 `/ready` 실패 → 배포 실패·롤백으로 이어집니다. Jenkins Verify의 PostgreSQL 별도 점검은 경고만 남깁니다.
 - **결과 표시**: GitHub 상태·이슈는 보고 요청이 성공해야 표시되며, 보고 실패는 배포 결과를 바꾸지 않습니다(빌드는 UNSTABLE).
 
 ## 설계 결정과 트레이드오프
@@ -123,7 +126,7 @@ sequenceDiagram
 | **CloudFront VPC 오리진** | 백엔드 8080을 인터넷 전체에 열지 않고 HTTPS 진입점 제공 | CloudFront↔EC2 구간은 AWS 내부 HTTP |
 | **S3 네이티브 상태 잠금** | Terraform 1.10+ `use_lockfile`로 DynamoDB 테이블 불필요 | Terraform 1.10 미만 사용 불가 |
 | **EC2 1대 + Compose** (`t3.small` + 스왑) | 시연 규모에 맞는 최소 비용 | 단일 인스턴스라 고가용성 없음 |
-| **학원 PostgreSQL** (RDS 없음) | 비용, 팀 공용 DB | 외부 DB 가용성에 의존, `DATABASE_URL` 하나로 교체 가능하게 설계 |
+| **RDS PostgreSQL** (Single-AZ, `db.t4g.micro`) | 처음엔 비용 때문에 학원 공용 PostgreSQL을 썼으나, 용량 한계·간헐 연결 실패(`/ready` 503)로 12/15 이전. 처음부터 `DATABASE_URL` 하나로 교체 가능하게 설계해 코드 변경 없이 SSM 값만 바꿈 | 크레딧 비용, 단일 AZ(고가용성 없음) |
 
 ## 보안 모델
 
@@ -159,13 +162,14 @@ sequenceDiagram
 | 서버 오류 → 팀 채팅 | 같은 SNS 토픽을 Lambda가 구독해 Teams 카드로 바꿔 전송 (Lambda는 자기 로그 그룹 쓰기 권한만) | [`teams_alarm.tf`](teams_alarm.tf), [`lambda/teams_alarm.py`](lambda/teams_alarm.py) |
 | 시연 대시보드 | CloudWatch 대시보드 `cooking-ai-dev` (CloudFront 요청 수 등) | [`dashboard.tf`](dashboard.tf) |
 | 배포 결과 | 모노레포 커밋 옆 `deploy/dev` 상태, 롤백 실패 시 이슈. 같은 결과를 Teams 카드로도 전송. 알림이 실패해도 배포 결과·롤백은 바뀌지 않음(UNSTABLE 표시만) | [`jenkins/github-report.sh`](jenkins/github-report.sh), [`jenkins/teams-report.sh`](jenkins/teams-report.sh) |
-| CI 실패 | 모노레포 main의 CI·web-deploy가 실패하면 Teams 카드 (모노레포 `notify-failure.yml`) | 모노레포 |
+| CI 실패·웹 배포 | 모노레포 main의 CI·web-deploy가 실패하거나 web-deploy가 성공하면 Teams 카드(커밋 작성자 표시, 모노레포 `notify-failure.yml`) | 모노레포 |
 | 컨테이너 로그 크기 | json-file 로그 회전 (모노레포 `compose.ec2.yaml`) | 모노레포 |
 
 ## 비용 가드레일
 
 - **월 예산 알림**: 실제 비용 50% 초과, 월말 예측 100% 초과 시 이메일. 크레딧을 빼고 계산해서 크레딧이 줄어드는 속도를 볼 수 있습니다([`budget.tf`](budget.tf)).
-- **만들지 않는 것**: NAT Gateway, ALB, RDS.
+- **만들지 않는 것**: NAT Gateway, ALB.
+- **RDS**: `db.t4g.micro` Single-AZ + gp3 20GB, 크레딧 차감(2026-12-14 결정). 발표 뒤 정리 대상.
 - **자동 정리**: ECR은 태그 이미지 최근 20개만 보관하고 태그 없는 이미지는 push 후 7일에 만료(태그 이미지가 아직 참조하는 하위 이미지는 AWS가 남김). 배포 스크립트는 컨테이너 기동 뒤 서버에서 안 쓰는 이미지를 지웁니다(롤백 때는 ECR에서 다시 받음).
 - **CloudFront**: `PriceClass_200`(한국 포함, 가장 비싼 일부 지역 제외).
 - **Teams 알림 Lambda**: 알람이 ALARM으로 바뀔 때만 실행(최대 5분에 1번). Lambda 상시 무료 한도(월 100만 요청) 안이고 로그는 7일 보관.
@@ -243,7 +247,8 @@ terraform apply    # plan을 검토한 뒤에만
 - [x] CloudFront 웹 시연 주소 (HTTPS, VPC 오리진)
 - [x] 머지 큐, 배포 결과 GitHub 표시, 배포·롤백 잠금
 - [x] CloudWatch 로그 · 5xx 알림 · 대시보드, ECR 정리 정책
-- [x] Teams 팀 채팅 알림: 배포 결과 · main CI 실패 · 5xx 알람
+- [x] Teams 팀 채팅 알림: 배포 결과 · main CI 실패 · 웹 배포 성공 · 5xx 알람
+- [ ] RDS PostgreSQL 전환 (2026-12-14 대기 DB 구축, 2026-12-15 주 DB 전환)
 - [ ] 실폰 E2E 시험 (2026-12-15)
 - [ ] 파이프라인 변경 동결 (2026-12-16부터)
 - [ ] 발표 (2026-12-22) 후 `terraform destroy`로 앱 인프라 정리 (상태 버킷은 `prevent_destroy`라 별도 정리)
