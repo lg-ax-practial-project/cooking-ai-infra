@@ -49,11 +49,18 @@ resource "aws_iam_user_policy" "db_tunnel" {
         }
       },
       {
-        # 자기가 연 세션만 다시 연결·종료
+        # 자기가 연 세션(+백엔드 대상)만 다시 연결·종료·데이터 채널 열기. AWS 권장: 세션 시스템 태그로 판별
+        # (session/사용자이름-* 접두사 방식은 이름이 겹치는 다른 사용자·역할 세션까지 일치할 수 있음)
         Sid      = "ManageOwnSessions"
         Effect   = "Allow"
-        Action   = ["ssm:TerminateSession", "ssm:ResumeSession"]
-        Resource = "arn:aws:ssm:*:*:session/$${aws:username}-*"
+        Action   = ["ssm:TerminateSession", "ssm:ResumeSession", "ssmmessages:OpenDataChannel"]
+        Resource = "arn:aws:ssm:${local.region}:${local.account_id}:session/*"
+        Condition = {
+          StringEquals = {
+            "ssm:resourceTag/aws:ssmmessages:session-id" = "$${aws:userid}"
+            "ssm:resourceTag/aws:ssmmessages:target-id"  = aws_instance.backend.id
+          }
+        }
       },
     ]
   })
