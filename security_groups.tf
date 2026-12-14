@@ -73,3 +73,30 @@ moved {
   from = aws_vpc_security_group_egress_rule.jenkins
   to   = aws_vpc_security_group_egress_rule.jenkins_https
 }
+
+# ===== RDS 보안 그룹: 백엔드 EC2 보안 그룹에서 오는 5432만 허용 (CIDR 개방 없음) =====
+resource "aws_security_group" "rds" {
+  name        = "cooking-ai-rds-sg"
+  description = "PostgreSQL 5432 from backend SG only"
+  vpc_id      = aws_vpc.main.id
+  tags        = { Name = "cooking-ai-rds-sg" }
+}
+
+resource "aws_vpc_security_group_ingress_rule" "rds_from_backend" {
+  security_group_id            = aws_security_group.rds.id
+  description                  = "PostgreSQL from backend EC2"
+  ip_protocol                  = "tcp"
+  from_port                    = 5432
+  to_port                      = 5432
+  referenced_security_group_id = aws_security_group.backend.id # IP가 아니라 "백엔드 SG를 단 서버"만
+}
+
+# 백엔드 아웃바운드 : RDS로 나가는 5432 (목적지를 RDS SG로 한정)
+resource "aws_vpc_security_group_egress_rule" "backend_rds" {
+  security_group_id            = aws_security_group.backend.id
+  description                  = "PostgreSQL to RDS"
+  ip_protocol                  = "tcp"
+  from_port                    = 5432
+  to_port                      = 5432
+  referenced_security_group_id = aws_security_group.rds.id
+}
