@@ -33,9 +33,13 @@ YOUTUBE_API_KEY=$(aws ssm get-parameter --region "$REGION" --name /cooking-ai/ba
 # OpenAI 사진 인식·조리 질문 키 (H18, API·워커가 사용)
 OPENAI_API_KEY=$(aws ssm get-parameter --region "$REGION" --name /cooking-ai/backend/OPENAI_API_KEY --with-decryption --query Parameter.Value --output text)
 # 구글 웹 로그인 (#173): 클라이언트 ID(공개값)와 앱 JWT 서명 키(API가 사용)
+# 카카오 웹 로그인 (#179): REST 키·시크릿(API만 사용), 콜백 주소(공개값)
 GOOGLE_CLIENT_ID=$(aws ssm get-parameter --region "$REGION" --name /cooking-ai/backend/GOOGLE_CLIENT_ID --with-decryption --query Parameter.Value --output text)
 APP_JWT_SECRET=$(aws ssm get-parameter --region "$REGION" --name /cooking-ai/backend/APP_JWT_SECRET --with-decryption --query Parameter.Value --output text)
-export DEMO_TOKEN_01 DEMO_TOKEN_02 DATABASE_URL GEMINI_API_KEY YOUTUBE_API_KEY OPENAI_API_KEY GOOGLE_CLIENT_ID APP_JWT_SECRET
+KAKAO_REST_API_KEY=$(aws ssm get-parameter --region "$REGION" --name /cooking-ai/backend/KAKAO_REST_API_KEY --with-decryption --query Parameter.Value --output text)
+KAKAO_CLIENT_SECRET=$(aws ssm get-parameter --region "$REGION" --name /cooking-ai/backend/KAKAO_CLIENT_SECRET --with-decryption --query Parameter.Value --output text)
+KAKAO_REDIRECT_URI=$(aws ssm get-parameter --region "$REGION" --name /cooking-ai/backend/KAKAO_REDIRECT_URI --query Parameter.Value --output text)
+export DEMO_TOKEN_01 DEMO_TOKEN_02 DATABASE_URL GEMINI_API_KEY YOUTUBE_API_KEY OPENAI_API_KEY GOOGLE_CLIENT_ID APP_JWT_SECRET KAKAO_REST_API_KEY KAKAO_CLIENT_SECRET KAKAO_REDIRECT_URI
 export BACKEND_IMAGE="$REGISTRY/$REPO@$NEW_DIGEST" # 태그가 아닌 digest로 고정
 
 # 4) 기동: 빌드 없이 이미지만 받아 실행하고, 상태 확인(/ready 포함)이 통과할 때까지 최대 3분 대기
