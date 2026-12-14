@@ -8,18 +8,19 @@ resource "aws_security_group" "backend" {
   tags        = { Name = "cooking-ai-backend-sg" }
 }
 
-# 인바운드 : backend_allowed_cidrs 목록의 IP마다 8080 허용 규칙을 하나씩 만든다.
-resource "aws_vpc_security_group_ingress_rule" "backend_8080" {
-  for_each = toset(var.backend_allowed_cidrs) # 목록 → 집합으로 바꿔 IP마다 반복
+# # 인바운드 : backend_allowed_cidrs 목록의 IP마다 8080 허용 규칙을 하나씩 만든다.
+# resource "aws_vpc_security_group_ingress_rule" "backend_8080" {
+#   for_each = toset(var.backend_allowed_cidrs) # 목록 → 집합으로 바꿔 IP마다 반복
 
-  security_group_id = aws_security_group.backend.id
-  # 설명: 허용된 IP 대역에서 오는 백엔드 API 요청
-  description = "Backend API from allowed CIDR"
-  ip_protocol = "tcp"
-  from_port   = 8080
-  to_port     = 8080
-  cidr_ipv4   = each.value # 이번 반복의 IP (예: 학원IP/32)
-}
+#   security_group_id = aws_security_group.backend.id
+#   # 설명: 허용된 IP 대역에서 오는 백엔드 API 요청
+#   description = "Backend API from allowed CIDR"
+#   ip_protocol = "tcp"
+#   from_port   = 8080
+#   to_port     = 8080
+#   cidr_ipv4   = each.value # 이번 반복의 IP (예: 학원IP/32)
+# }
+# 12/14 비활성화: 8080 인바운드는 CloudFront VPC 오리진(cloudfront.tf backend_from_cloudfront)만. 개발용 IP 직접 허용은 7일 사용 0건이라 닫음. 비상 시 위 주석을 풀고(variables.tf 변수도) apply하면 복구
 
 # 아웃바운드: 밖으로 나가는 HTTPS(443)만 허용 (ECR 이미지 받기, SSM 통신, 외부 AI API 호출)
 resource "aws_vpc_security_group_egress_rule" "backend_https" {
