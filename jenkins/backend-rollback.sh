@@ -48,7 +48,9 @@ APP_JWT_SECRET=$(aws ssm get-parameter --region "$REGION" --name /cooking-ai/bac
 KAKAO_REST_API_KEY=$(aws ssm get-parameter --region "$REGION" --name /cooking-ai/backend/KAKAO_REST_API_KEY --with-decryption --query Parameter.Value --output text)
 KAKAO_CLIENT_SECRET=$(aws ssm get-parameter --region "$REGION" --name /cooking-ai/backend/KAKAO_CLIENT_SECRET --with-decryption --query Parameter.Value --output text)
 KAKAO_REDIRECT_URI=$(aws ssm get-parameter --region "$REGION" --name /cooking-ai/backend/KAKAO_REDIRECT_URI --query Parameter.Value --output text)
-export DEMO_TOKEN_01 DEMO_TOKEN_02 DATABASE_URL GEMINI_API_KEY YOUTUBE_API_KEY OPENAI_API_KEY GOOGLE_CLIENT_ID APP_JWT_SECRET KAKAO_REST_API_KEY KAKAO_CLIENT_SECRET KAKAO_REDIRECT_URI
+GOOGLE_CLIENT_SECRET=$(aws ssm get-parameter --region "$REGION" --name /cooking-ai/backend/GOOGLE_CLIENT_SECRET --with-decryption --query Parameter.Value --output text)
+GOOGLE_REDIRECT_URI=$(aws ssm get-parameter --region "$REGION" --name /cooking-ai/backend/GOOGLE_REDIRECT_URI --query Parameter.Value --output text)
+export DEMO_TOKEN_01 DEMO_TOKEN_02 DATABASE_URL GEMINI_API_KEY YOUTUBE_API_KEY OPENAI_API_KEY GOOGLE_CLIENT_ID APP_JWT_SECRET KAKAO_REST_API_KEY KAKAO_CLIENT_SECRET KAKAO_REDIRECT_URI GOOGLE_CLIENT_SECRET GOOGLE_REDIRECT_URI
 export BACKEND_IMAGE="$REGISTRY/$REPO@$TARGET_DIGEST"
 cd "$STATE_DIR/releases/$TARGET_TAG"
 docker compose -f compose.yaml -f compose.ec2.yaml up -d --no-build --wait --wait-timeout 180

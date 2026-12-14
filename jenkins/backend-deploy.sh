@@ -39,7 +39,9 @@ APP_JWT_SECRET=$(aws ssm get-parameter --region "$REGION" --name /cooking-ai/bac
 KAKAO_REST_API_KEY=$(aws ssm get-parameter --region "$REGION" --name /cooking-ai/backend/KAKAO_REST_API_KEY --with-decryption --query Parameter.Value --output text)
 KAKAO_CLIENT_SECRET=$(aws ssm get-parameter --region "$REGION" --name /cooking-ai/backend/KAKAO_CLIENT_SECRET --with-decryption --query Parameter.Value --output text)
 KAKAO_REDIRECT_URI=$(aws ssm get-parameter --region "$REGION" --name /cooking-ai/backend/KAKAO_REDIRECT_URI --query Parameter.Value --output text)
-export DEMO_TOKEN_01 DEMO_TOKEN_02 DATABASE_URL GEMINI_API_KEY YOUTUBE_API_KEY OPENAI_API_KEY GOOGLE_CLIENT_ID APP_JWT_SECRET KAKAO_REST_API_KEY KAKAO_CLIENT_SECRET KAKAO_REDIRECT_URI
+GOOGLE_CLIENT_SECRET=$(aws ssm get-parameter --region "$REGION" --name /cooking-ai/backend/GOOGLE_CLIENT_SECRET --with-decryption --query Parameter.Value --output text)
+GOOGLE_REDIRECT_URI=$(aws ssm get-parameter --region "$REGION" --name /cooking-ai/backend/GOOGLE_REDIRECT_URI --query Parameter.Value --output text)
+export DEMO_TOKEN_01 DEMO_TOKEN_02 DATABASE_URL GEMINI_API_KEY YOUTUBE_API_KEY OPENAI_API_KEY GOOGLE_CLIENT_ID APP_JWT_SECRET KAKAO_REST_API_KEY KAKAO_CLIENT_SECRET KAKAO_REDIRECT_URI GOOGLE_CLIENT_SECRET GOOGLE_REDIRECT_URI
 export BACKEND_IMAGE="$REGISTRY/$REPO@$NEW_DIGEST" # 태그가 아닌 digest로 고정
 
 # 4) 기동: 빌드 없이 이미지만 받아 실행하고, 상태 확인(/ready 포함)이 통과할 때까지 최대 3분 대기
