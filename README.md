@@ -45,7 +45,7 @@ LG AX 실전 프로젝트 팀 **오맡기세(5MAKASE)** 의 인프라 저장소�
 | **DB** | RDS PostgreSQL 16 + pgvector (프라이빗 서브넷, 백엔드에서만 접속) — 2026-12-15 학원 PostgreSQL에서 전환 |
 | **프런트·진입점** | CloudFront 한 주소: 화면은 S3, API(`/v1/*`)는 VPC 오리진으로 백엔드 |
 | **서버 접속** | AWS SSM만 사용. SSH(22)와 Jenkins(8080)는 인터넷에 열지 않음 |
-| **관측** | CloudWatch 로그(7일) · 5xx 알림(이메일 + Teams) · 대시보드 · 배포 결과를 GitHub 커밋 상태와 Teams로 표시 |
+| **관측** | CloudWatch 로그(7일) · 5xx 알림(이메일 + Teams 한글 카드, 오류 경로·코드 자동 집계) · 대시보드 · RDS Performance Insights(7일) · 배포 결과를 GitHub 커밋 상태와 Teams로 표시 |
 
 ## 아키텍처
 
@@ -74,7 +74,7 @@ flowchart LR
 ```
 
 - **네트워크**: 퍼블릭 서브넷 2개(`10.0.1.0/24`, `10.0.2.0/24`)와 프라이빗 서브넷 2개(`10.0.11.0/24`, `10.0.12.0/24`), 두 가용 영역(2a·2b). 두 EC2는 퍼블릭 서브넷에서 인터넷 게이트웨이로 바로 나갑니다.
-- **진입점**: CloudFront는 HTTP를 HTTPS로 넘기고(`redirect-to-https`), `/v1/*`만 백엔드로 보냅니다. 백엔드 보안 그룹의 8080 인바운드는 **CloudFront VPC 오리진 보안 그룹에서 오는 연결 하나뿐**입니다(초기 개발용 IP 직접 허용은 2026-12-14 비활성화, 코드에 주석으로 남김).
+- **진입점**: CloudFront는 HTTP를 HTTPS로 넘기고(`redirect-to-https`), `/v1/*`만 백엔드로 보냅니다. 모든 응답에 AWS 관리형 보안 헤더 정책(HSTS·`X-Frame-Options`·`nosniff`·`Referrer-Policy` 등)을 붙입니다. 백엔드 보안 그룹의 8080 인바운드는 **CloudFront VPC 오리진 보안 그룹에서 오는 연결 하나뿐**입니다(초기 개발용 IP 직접 허용은 2026-12-14 비활성화, 코드에 주석으로 남김).
 - **EC2 공통**: IMDSv2 강제(`http_tokens = required`), 루트 볼륨 gp3 20GB 암호화, 첫 부팅 때 스왑 2GB.
 
 ## 배포 파이프라인
@@ -138,7 +138,8 @@ sequenceDiagram
 | 상태 버킷에 접근하려 하면 | 퍼블릭 접근 4종 차단 + 서버 측 암호화(AES256), 이 계정의 권한 없이는 읽을 수 없음 |
 | 자기 저장소에서 Actions로 ECR push를 시도하면 | OIDC 역할이 `aud = sts.amazonaws.com`이고 **모노레포 `main` 브랜치**에서 온 토큰만 신뢰 |
 | Jenkins 스크립트를 실행하면 | SSM 명령은 이 계정 권한이 있어야 하고, 대상도 `Role=backend` 태그 인스턴스로 제한 |
-| 서버에 직접 접속하려 하면 | SSH 22·Jenkins 8080 미개방, 백엔드 8080 직접 접속은 허용 IP만(목록은 Git 밖 `terraform.tfvars`) |
+| 서버에 직접 접속하려 하면 | SSH 22·Jenkins 8080 미개방, 백엔드 8080은 CloudFront VPC 오리진에서 오는 연결만(직접 IP 허용 없음) |
+| DB에 접속하려 하면 | RDS는 프라이빗 서브넷·백엔드 보안 그룹에서만 5432. 팀원은 전용 IAM 사용자로 SSM 포트 포워딩(목적지 RDS 5432 고정 문서 `cooking-ai-rds-tunnel`)만 가능하고, 셸·다른 문서·다른 인스턴스는 거부 |
 
 **최소 권한 요약**
 
@@ -146,10 +147,12 @@ sequenceDiagram
 - GitHub Actions 웹 배포 역할: 웹 버킷 목록 조회·객체 쓰기·삭제와 CloudFront 무효화.
 - Jenkins 역할: AWS 관리형 `AmazonSSMManagedInstanceCore` + ECR 조회 + `Role=backend` 인스턴스에만 SSM 명령 실행, 명령 결과 조회(리소스 지정 불가 동작이라 `*`). 백엔드 비밀값은 **명시적 Deny**로 읽지 못함.
 - 백엔드 역할: AWS 관리형 `AmazonSSMManagedInstanceCore`·`AmazonEC2ContainerRegistryPullOnly` + `/cooking-ai/backend/` 비밀값 읽기 + 로그 쓰기(로그 스트림 생성·이벤트 전송).
+- DB 통로 사용자(`cooking-ai-db-tunnel`): 백엔드 인스턴스에 `cooking-ai-rds-tunnel` 문서로 세션 시작, 자기 세션 종료만([`db_tunnel_user.tf`](db_tunnel_user.tf)). 접속 키는 Terraform 밖에서 만들어 대면 전달. DB 안에서는 역할을 나눔(소유자 `oneshot_owner` + 팀원별 로그인 계정).
+- Teams 알림 Lambda: 자기 로그 쓰기 + 백엔드 로그 그룹 검색(`logs:FilterLogEvents`) 하나.
 
 **비밀값**: SSM Parameter Store `/cooking-ai/backend/` 아래 SecureString으로 두고, 배포·롤백 스크립트가 실행 시점에 읽어 컨테이너에 전달합니다. 저장소에는 이름만 있습니다.
 
-`DATABASE_URL` · `DEMO_TOKEN_01` · `DEMO_TOKEN_02` · `GEMINI_API_KEY` · `OPENAI_API_KEY` · `YOUTUBE_API_KEY`
+`DATABASE_URL` · `DEMO_TOKEN_01` · `DEMO_TOKEN_02` · `GEMINI_API_KEY` · `OPENAI_API_KEY` · `YOUTUBE_API_KEY` · `APP_JWT_SECRET` · `GOOGLE_CLIENT_ID` · `GOOGLE_CLIENT_SECRET` · `GOOGLE_REDIRECT_URI` · `KAKAO_REST_API_KEY` · `KAKAO_CLIENT_SECRET` · `KAKAO_REDIRECT_URI` · `THINQ_PAT` · `THINQ_CLIENT_ID` · `THINQ_API_KEY` · `THINQ_LOGIN_SYNC_ENABLED`
 
 **Git에 올리지 않는 것**: `terraform.tfvars`, `*.tfstate`, `*.tfplan`, `.env`는 `.gitignore`로 막고, AWS 자격 증명·계정 번호·서버 IP는 문서·코드에 쓰지 않는 규칙으로 지킵니다(`.gitignore`는 파일 이름만 거르고 내용은 검사하지 않음).
 
@@ -159,8 +162,9 @@ sequenceDiagram
 | --- | --- | --- |
 | 애플리케이션 로그 | CloudWatch 로그 그룹, 7일 보관 | [`logs.tf`](logs.tf) |
 | 서버 오류 | 백엔드 접근 로그에서 5xx 응답이 5분 동안 1건 이상이면 SNS 이메일 (구독 확인 필요) | [`alerts.tf`](alerts.tf) |
-| 서버 오류 → 팀 채팅 | 같은 SNS 토픽을 Lambda가 구독해 Teams 카드로 바꿔 전송 (Lambda는 자기 로그 그룹 쓰기 권한만) | [`teams_alarm.tf`](teams_alarm.tf), [`lambda/teams_alarm.py`](lambda/teams_alarm.py) |
+| 서버 오류 → 팀 채팅 | 같은 SNS 토픽을 Lambda가 구독해 Teams 한글 카드로 전송: 한국 시각 5분 구간, 건수, 그 구간의 오류 경로·상태 코드 상위 3개(백엔드 로그 검색, 4초 한도), 확인 방법. 조회·해석이 실패해도 원문 카드는 보냄 | [`teams_alarm.tf`](teams_alarm.tf), [`lambda/teams_alarm.py`](lambda/teams_alarm.py) |
 | 시연 대시보드 | CloudWatch 대시보드 `cooking-ai-dev` (CloudFront 요청 수 등) | [`dashboard.tf`](dashboard.tf) |
+| DB 성능 | RDS Performance Insights(DB 부하·상위 SQL, 7일 보관 무료) | [`rds.tf`](rds.tf) |
 | 배포 결과 | 모노레포 커밋 옆 `deploy/dev` 상태, 롤백 실패 시 이슈. 같은 결과를 Teams 카드로도 전송. 알림이 실패해도 배포 결과·롤백은 바뀌지 않음(UNSTABLE 표시만) | [`jenkins/github-report.sh`](jenkins/github-report.sh), [`jenkins/teams-report.sh`](jenkins/teams-report.sh) |
 | CI 실패·웹 배포 | 모노레포 main의 CI·web-deploy가 실패하거나 web-deploy가 성공하면 Teams 카드(커밋 작성자 표시, 모노레포 `notify-failure.yml`) | 모노레포 |
 | 컨테이너 로그 크기 | json-file 로그 회전 (모노레포 `compose.ec2.yaml`) | 모노레포 |
@@ -191,14 +195,16 @@ sequenceDiagram
 ├── github_oidc.tf        # GitHub Actions OIDC 역할 (ECR push, 웹 배포)
 ├── ecr.tf                # 이미지 저장소 + 정리 정책
 ├── ec2.tf                # 백엔드(+ 고정 IP), Jenkins 인스턴스
-├── cloudfront.tf         # 웹 버킷, CloudFront, VPC 오리진
+├── cloudfront.tf         # 웹 버킷, CloudFront, VPC 오리진, 보안 헤더
+├── rds.tf                # RDS PostgreSQL 16 (프라이빗, 암호화, 삭제 보호, Performance Insights)
+├── db_tunnel_user.tf     # 팀원 DB 통로: RDS 5432 고정 세션 문서 + 전용 IAM 사용자
 ├── logs.tf               # CloudWatch 로그
 ├── alerts.tf             # 5xx 알림
 ├── teams_alarm.tf        # 5xx 알림 → Lambda → Teams
 ├── dashboard.tf          # CloudWatch 대시보드
 ├── budget.tf             # 예산 알림
 ├── lambda/
-│   └── teams_alarm.py    # SNS 알람 메시지를 Teams 카드로 변환
+│   └── teams_alarm.py    # SNS 알람 → Teams 한글 카드(오류 경로·코드 집계)
 ├── scripts/
 │   ├── backend-init.sh   # 백엔드 첫 부팅: 스왑, Docker, Compose(체크섬 검증)
 │   └── jenkins-init.sh   # Jenkins 첫 부팅: 스왑, Java 21, Jenkins
@@ -248,8 +254,10 @@ terraform apply    # plan을 검토한 뒤에만
 - [x] 머지 큐, 배포 결과 GitHub 표시, 배포·롤백 잠금
 - [x] CloudWatch 로그 · 5xx 알림 · 대시보드, ECR 정리 정책
 - [x] Teams 팀 채팅 알림: 배포 결과 · main CI 실패 · 웹 배포 성공 · 5xx 알람
-- [ ] RDS PostgreSQL 전환 (2026-12-14 대기 DB 구축, 2026-12-15 주 DB 전환)
-- [ ] 실폰 E2E 시험 (2026-12-15)
+- [x] RDS PostgreSQL 전환 (2026-12-14 구축, 2026-12-15 주 DB 전환: 덤프·복원·대조 diff 0 → `DATABASE_URL` 교체)
+- [x] 팀원 DB 접속: SSM 포트 포워딩 전용 통로 + DB 역할 분리
+- [x] 실폰 E2E 시험 (2026-12-15)
+- [x] 하드닝 마무리: 8080 직접 허용 제거, CloudFront 보안 헤더, RDS Performance Insights, 알람 카드 오류 집계
 - [ ] 파이프라인 변경 동결 (2026-12-16부터)
 - [ ] 발표 (2026-12-22) 후 `terraform destroy`로 앱 인프라 정리 (상태 버킷은 `prevent_destroy`라 별도 정리)
 
