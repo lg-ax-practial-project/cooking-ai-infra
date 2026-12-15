@@ -40,6 +40,20 @@ resource "aws_iam_role_policy" "teams_alarm_logs" {
   })
 }
 
+# 권한: 5xx 카드에 오류 경로·코드를 넣으려고 백엔드 로그 그룹 하나만 검색 (읽기 전용)
+resource "aws_iam_role_policy" "teams_alarm_read_backend" {
+  name = "read-backend-logs"
+  role = aws_iam_role.teams_alarm.id
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [{
+      Effect   = "Allow"
+      Action   = ["logs:FilterLogEvents"]
+      Resource = [aws_cloudwatch_log_group.backend.arn, "${aws_cloudwatch_log_group.backend.arn}:*"]
+    }]
+  })
+}
+
 resource "aws_lambda_function" "teams_alarm" {
   function_name    = "cooking-ai-teams-alarm"
   role             = aws_iam_role.teams_alarm.arn
@@ -49,10 +63,13 @@ resource "aws_lambda_function" "teams_alarm" {
   source_code_hash = data.archive_file.teams_alarm.output_base64sha256
   timeout          = 15
   environment {
-    variables = { TEAMS_WEBHOOK = var.teams_webhook_url }
+    variables = {
+      TEAMS_WEBHOOK = var.teams_webhook_url
+      LOG_GROUP     = aws_cloudwatch_log_group.backend.name # 5xx 카드에 오류 경로·코드 표시용
+    }
   }
   # 로그 그룹·권한이 먼저 있어야 첫 실행 로그가 7일 보관 그룹에 남음
-  depends_on = [aws_cloudwatch_log_group.teams_alarm, aws_iam_role_policy.teams_alarm_logs]
+  depends_on = [aws_cloudwatch_log_group.teams_alarm, aws_iam_role_policy.teams_alarm_logs, aws_iam_role_policy.teams_alarm_read_backend]
 }
 
 # 기존 알림 토픽에 Lambda를 구독자로 추가 (이메일 구독은 그대로)
