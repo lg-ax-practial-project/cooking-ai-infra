@@ -40,6 +40,10 @@ data "aws_cloudfront_origin_request_policy" "all_viewer" {
   name = "Managed-AllViewerAndCloudFrontHeaders-2022-06" # Authorization·접속자 IP 헤더까지 백엔드로 전달
 }
 
+data "aws_cloudfront_response_headers_policy" "security" {
+  name = "Managed-SecurityHeadersPolicy" # HSTS·nosniff·X-Frame-Options 등 보안 헤더
+}
+
 # OAC: CloudFront가 비공개 S3를 읽을 때 쓰는 서명 열쇠
 resource "aws_cloudfront_origin_access_control" "web" {
   name                              = "cooking-ai-web"
@@ -87,12 +91,13 @@ resource "aws_cloudfront_distribution" "web" {
 
   # 기본: 웹 화면 (캐쉬 0, HTTP로 오면 HTTPS로 이동)
   default_cache_behavior {
-    target_origin_id       = "s3-web"
-    viewer_protocol_policy = "redirect-to-https"
-    allowed_methods        = ["GET", "HEAD"]
-    cached_methods         = ["GET", "HEAD"]
-    cache_policy_id        = data.aws_cloudfront_cache_policy.optimized.id
-    compress               = true
+    target_origin_id           = "s3-web"
+    viewer_protocol_policy     = "redirect-to-https"
+    allowed_methods            = ["GET", "HEAD"]
+    cached_methods             = ["GET", "HEAD"]
+    cache_policy_id            = data.aws_cloudfront_cache_policy.optimized.id
+    response_headers_policy_id = data.aws_cloudfront_response_headers_policy.security.id
+    compress                   = true
 
     function_association {
       event_type   = "viewer-request"
@@ -102,13 +107,14 @@ resource "aws_cloudfront_distribution" "web" {
 
   # /v1/*: 백엔드 API (캐시 X, 모든 메서드, 헤더·본문 그대로 전달)
   ordered_cache_behavior {
-    path_pattern             = "/v1/*"
-    target_origin_id         = "backend"
-    viewer_protocol_policy   = "redirect-to-https"
-    allowed_methods          = ["GET", "HEAD", "OPTIONS", "PUT", "POST", "PATCH", "DELETE"]
-    cached_methods           = ["GET", "HEAD"]
-    cache_policy_id          = data.aws_cloudfront_cache_policy.disabled.id
-    origin_request_policy_id = data.aws_cloudfront_origin_request_policy.all_viewer.id
+    path_pattern               = "/v1/*"
+    target_origin_id           = "backend"
+    viewer_protocol_policy     = "redirect-to-https"
+    allowed_methods            = ["GET", "HEAD", "OPTIONS", "PUT", "POST", "PATCH", "DELETE"]
+    cached_methods             = ["GET", "HEAD"]
+    cache_policy_id            = data.aws_cloudfront_cache_policy.disabled.id
+    origin_request_policy_id   = data.aws_cloudfront_origin_request_policy.all_viewer.id
+    response_headers_policy_id = data.aws_cloudfront_response_headers_policy.security.id
   }
 
   restrictions {
