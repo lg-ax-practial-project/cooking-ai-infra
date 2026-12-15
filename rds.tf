@@ -37,6 +37,10 @@ resource "aws_db_instance" "main" {
   auto_minor_version_upgrade = false # 발표 전 정비 창 재시작 방지
   apply_immediately          = true  # 동결(12/16) 전 변경은 바로 반영
 
+  # 느린 쿼리·DB 부하 그래프 (7일 보관 = 무료, 재시작 없이 켜짐)
+  performance_insights_enabled          = true
+  performance_insights_retention_period = 7
+
   deletion_protection       = true # 발표 뒤 정리 때 false로 바꾸고 destroy
   skip_final_snapshot       = false
   final_snapshot_identifier = "cooking-ai-db-final"
