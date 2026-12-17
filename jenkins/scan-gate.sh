@@ -47,14 +47,18 @@ import json, sys, datetime
 ALLOW = {"CVE-2026-151128", "CVE-2026-151129"}  # perl Module::Load, Debian 수정본 없음 (TS-075)
 ALLOW_UNTIL = "2026-12-24"                       # 이 날짜(UTC)까지만 예외
 d = json.load(sys.stdin)
-f = d.get("imageScanFindings", {})
-critical = f.get("findingSeverityCounts", {}).get("CRITICAL", 0)
+# TS-076: 칸이 있는데 값이 null이면 .get(k, 기본값)도 None을 줌 → "or 기본값"으로 받음
+status = (d.get("imageScanStatus") or {}).get("status") or "UNKNOWN"
+f = d.get("imageScanFindings") or {}
+if status == "COMPLETE" and (d.get("imageScanFindings", {}) is None or f.get("findingSeverityCounts", {}) is None):
+    status = "NO_COUNTS"  # 검사는 끝났는데 집계가 null: 0건으로 보지 않고 FAILOPEN으로 표시
+critical = (f.get("findingSeverityCounts") or {}).get("CRITICAL") or 0
 if datetime.datetime.now(datetime.timezone.utc).date().isoformat() <= ALLOW_UNTIL:
-    allowed = sum(1 for x in f.get("findings", []) if x.get("severity") == "CRITICAL" and x.get("name") in ALLOW)
+    allowed = sum(1 for x in (f.get("findings") or []) if isinstance(x, dict) and x.get("severity") == "CRITICAL" and x.get("name") in ALLOW)
     if allowed:
         print(f"기한부 예외로 뺀 CRITICAL: {allowed}건 (~{ALLOW_UNTIL})", file=sys.stderr)
     critical -= allowed
-print(d.get("imageScanStatus", {}).get("status", "UNKNOWN"), max(critical, 0))
+print(status, max(critical, 0))
 ')
 fi
 rm -f "$ERR"
