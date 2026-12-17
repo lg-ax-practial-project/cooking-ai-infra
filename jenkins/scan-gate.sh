@@ -41,11 +41,20 @@ if [ $RC -ne 0 ]; then
   if grep -q ScanNotFoundException "$ERR"; then STATUS=NOT_STARTED; else rm -f "$ERR"; echo "FAILOPEN scan-read"; exit 0; fi
 else
   # [조건5] CRITICAL 칸이 없으면 0으로 봄 (COMPLETE일 때만 아래에서 사용)
+  # 기한부 예외(TS-075): 아래 CVE는 기한까지 CRITICAL 개수에서 뺀다. 기한이 지나면 자동으로 다시 막힘
   read -r STATUS CRITICAL < <(printf '%s' "$SCAN" | python3 -c '
-import json, sys
+import json, sys, datetime
+ALLOW = {"CVE-2026-151128", "CVE-2026-151129"}  # perl Module::Load, Debian 수정본 없음 (TS-075)
+ALLOW_UNTIL = "2026-12-24"                       # 이 날짜(UTC)까지만 예외
 d = json.load(sys.stdin)
-counts = d.get("imageScanFindings", {}).get("findingSeverityCounts", {})
-print(d.get("imageScanStatus", {}).get("status", "UNKNOWN"), counts.get("CRITICAL", 0))
+f = d.get("imageScanFindings", {})
+critical = f.get("findingSeverityCounts", {}).get("CRITICAL", 0)
+if datetime.datetime.now(datetime.timezone.utc).date().isoformat() <= ALLOW_UNTIL:
+    allowed = sum(1 for x in f.get("findings", []) if x.get("severity") == "CRITICAL" and x.get("name") in ALLOW)
+    if allowed:
+        print(f"기한부 예외로 뺀 CRITICAL: {allowed}건 (~{ALLOW_UNTIL})", file=sys.stderr)
+    critical -= allowed
+print(d.get("imageScanStatus", {}).get("status", "UNKNOWN"), max(critical, 0))
 ')
 fi
 rm -f "$ERR"
