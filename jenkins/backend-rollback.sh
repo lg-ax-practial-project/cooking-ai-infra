@@ -54,7 +54,9 @@ THINQ_API_KEY=$(aws ssm get-parameter --region "$REGION" --name /cooking-ai/back
 THINQ_LOGIN_SYNC_ENABLED=$(aws ssm get-parameter --region "$REGION" --name /cooking-ai/backend/THINQ_LOGIN_SYNC_ENABLED --query Parameter.Value --output text)
 GOOGLE_CLIENT_SECRET=$(aws ssm get-parameter --region "$REGION" --name /cooking-ai/backend/GOOGLE_CLIENT_SECRET --with-decryption --query Parameter.Value --output text)
 GOOGLE_REDIRECT_URI=$(aws ssm get-parameter --region "$REGION" --name /cooking-ai/backend/GOOGLE_REDIRECT_URI --query Parameter.Value --output text)
-export DEMO_TOKEN_01 DEMO_TOKEN_02 DATABASE_URL GEMINI_API_KEY YOUTUBE_API_KEY OPENAI_API_KEY GOOGLE_CLIENT_ID APP_JWT_SECRET KAKAO_REST_API_KEY KAKAO_CLIENT_SECRET KAKAO_REDIRECT_URI GOOGLE_CLIENT_SECRET GOOGLE_REDIRECT_URI THINQ_PAT THINQ_CLIENT_ID THINQ_API_KEY THINQ_LOGIN_SYNC_ENABLED
+# 웹 레시피 검색 키 (REVIEW-R01)
+TAVILY_API_KEY=$(aws ssm get-parameter --region "$REGION" --name /cooking-ai/backend/TAVILY_API_KEY --with-decryption --query Parameter.Value --output text)
+export DEMO_TOKEN_01 DEMO_TOKEN_02 DATABASE_URL GEMINI_API_KEY YOUTUBE_API_KEY OPENAI_API_KEY GOOGLE_CLIENT_ID APP_JWT_SECRET KAKAO_REST_API_KEY KAKAO_CLIENT_SECRET KAKAO_REDIRECT_URI GOOGLE_CLIENT_SECRET GOOGLE_REDIRECT_URI THINQ_PAT THINQ_CLIENT_ID THINQ_API_KEY THINQ_LOGIN_SYNC_ENABLED TAVILY_API_KEY
 export BACKEND_IMAGE="$REGISTRY/$REPO@$TARGET_DIGEST"
 cd "$STATE_DIR/releases/$TARGET_TAG"
 docker compose -f compose.yaml -f compose.ec2.yaml up -d --no-build --wait --wait-timeout 180
